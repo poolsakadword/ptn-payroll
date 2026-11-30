@@ -700,6 +700,58 @@ function askQuickPrompt(text) {
   }
 }
 
+function toggleAiEmpCalcPicker(forceState) {
+  var box = document.getElementById('aiEmpCalcPicker');
+  if (!box) return;
+  var shouldShow = (typeof forceState === 'boolean') ? forceState : (box.style.display === 'none' || !box.style.display);
+  if (!shouldShow) {
+    box.style.display = 'none';
+    return;
+  }
+
+  var empSel = document.getElementById('aiEmpCalcSelect');
+  if (empSel) {
+    var emps = (State.employees || []).slice().sort(function(a, b) {
+      return String(a.empId || '').localeCompare(String(b.empId || ''), undefined, { numeric: true });
+    });
+    empSel.innerHTML = emps.map(function(e) {
+      var nick = e.nickname ? ' (' + e.nickname + ')' : '';
+      return '<option value="' + e.empId + '">[' + e.empId + '] ' + (e.fullName || e.empId) + nick + '</option>';
+    }).join('');
+  }
+
+  var periodSel = document.getElementById('aiEmpPeriodSelect');
+  if (periodSel) {
+    var thaiMonths = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+    var activeP = (typeof State !== 'undefined' && State.period) ? State.period : (thaiMonths[new Date().getMonth()] + ' ' + (new Date().getFullYear() + 543));
+    var parts = activeP.split(/\s+/);
+    var mIdx = thaiMonths.indexOf(parts[0]);
+    var yBE = parseInt(parts[1], 10) || (new Date().getFullYear() + 543);
+    if (mIdx < 0) mIdx = new Date().getMonth();
+    var periods = [];
+    for (var k = 0; k < 12; k++) {
+      var m = mIdx - k;
+      var y = yBE;
+      while (m < 0) { m += 12; y -= 1; }
+      periods.push(thaiMonths[m] + ' ' + y);
+    }
+    periodSel.innerHTML = periods.map(function(p) {
+      return '<option value="' + p + '">' + p + '</option>';
+    }).join('');
+    periodSel.value = activeP;
+  }
+
+  box.style.display = 'flex';
+}
+
+function submitAiEmpCalcQuery() {
+  var empId = document.getElementById('aiEmpCalcSelect')?.value;
+  var period = document.getElementById('aiEmpPeriodSelect')?.value || (State && State.period) || '';
+  if (!empId) return;
+  toggleAiEmpCalcPicker(false);
+  askQuickPrompt('อธิบายการคำนวณเงินเดือน ' + empId + (period ? ' งวด ' + period : ''));
+}
+
 function formatAiMarkdown(text) {
   if (!text) return '';
   var html = text;

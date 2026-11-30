@@ -4842,11 +4842,27 @@
 
     <!-- Quick Suggestion Chips -->
     <div class="ai-quick-chips">
+      <button type="button" class="ai-chip" onclick="toggleAiEmpCalcPicker()" style="background:#eef2ff;color:#3730a3;border-color:#c7d2fe;font-weight:700">🧮 คำนวณเงินเดือนรายคน</button>
       <button type="button" class="ai-chip" onclick="askQuickPrompt('สรุปภาพรวมงวดปัจจุบัน')">📊 สรุปภาพรวมงวด</button>
       <button type="button" class="ai-chip" onclick="askQuickPrompt('สถิติพนักงานแยกตามแผนก')">🏢 พนักงานแยกแผนก</button>
       <button type="button" class="ai-chip" onclick="askQuickPrompt('ใครทำ OT สูงสุดในงวดนี้')">⏱️ ท็อป OT งวดนี้</button>
       <button type="button" class="ai-chip" onclick="askQuickPrompt('ใครได้เบี้ยขยันบ้าง')">🌟 เบี้ยขยันงวดนี้</button>
       <button type="button" class="ai-chip" onclick="askQuickPrompt('สรุปสถิติขาดลามาสายปีนี้')">📅 ขาด/ลาสะสม</button>
+    </div>
+
+    <!-- Quick Employee Payroll Calc Picker -->
+    <div id="aiEmpCalcPicker" style="display:none;padding:10px 14px;background:#eef2ff;border-bottom:1px solid #c7d2fe;gap:8px;flex-direction:column">
+      <div style="font-size:11.5px;font-weight:700;color:#3730a3;display:flex;justify-content:space-between;align-items:center">
+        <span><i class="fa-solid fa-calculator"></i> เลือกพนักงานและงวดที่ต้องการตรวจสอบการคำนวณ</span>
+        <button type="button" onclick="toggleAiEmpCalcPicker(false)" style="background:none;border:none;color:#6366f1;cursor:pointer;font-size:13px"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <select id="aiEmpCalcSelect" style="flex:1;min-width:150px;padding:6px 8px;border:1px solid #a5b4fc;border-radius:8px;font-size:12px;background:#fff"></select>
+        <select id="aiEmpPeriodSelect" style="width:130px;padding:6px 8px;border:1px solid #a5b4fc;border-radius:8px;font-size:12px;background:#fff"></select>
+        <button type="button" onclick="submitAiEmpCalcQuery()" style="padding:6px 12px;background:#4f46e5;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">
+          <i class="fa-solid fa-paper-plane"></i> ถาม AI
+        </button>
+      </div>
     </div>
 
     <!-- Messages Area -->
@@ -7776,17 +7792,17 @@
     <div class="ins-actions-footer" id="ifeFooter" style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#f8fafc;border-top:1px solid #e2e8f0"></div>
   </aside>
 
-  <script src="js/config.js?v=11.16"></script>
-  <script src="js/modules/core.js?v=11.16"></script>
-  <script src="js/modules/auth.js?v=11.16"></script>
-  <script src="js/modules/branches-holidays.js?v=11.16"></script>
-  <script src="js/modules/payroll.js?v=11.16"></script>
-  <script src="js/modules/employees.js?v=11.16"></script>
-  <script src="js/modules/attendance.js?v=11.16"></script>
-  <script src="js/modules/documents.js?v=11.16"></script>
-  <script src="js/modules/ai-backup.js?v=11.16"></script>
-  <script src="js/modules/notifications.js?v=11.16"></script>
-  <script src="js/modules/incidents.js?v=11.16"></script>
-  <script src="js/app.js?v=11.16"></script>
+  <script src="js/config.js?v=11.17"></script>
+  <script src="js/modules/core.js?v=11.17"></script>
+  <script src="js/modules/auth.js?v=11.17"></script>
+  <script src="js/modules/branches-holidays.js?v=11.17"></script>
+  <script src="js/modules/payroll.js?v=11.17"></script>
+  <script src="js/modules/employees.js?v=11.17"></script>
+  <script src="js/modules/attendance.js?v=11.17"></script>
+  <script src="js/modules/documents.js?v=11.17"></script>
+  <script src="js/modules/ai-backup.js?v=11.17"></script>
+  <script src="js/modules/notifications.js?v=11.17"></script>
+  <script src="js/modules/incidents.js?v=11.17"></script>
+  <script src="js/app.js?v=11.17"></script>
 </body>
 </html>
