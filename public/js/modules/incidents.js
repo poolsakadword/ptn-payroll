@@ -801,7 +801,7 @@ function updateReviewSchedulePreview() {
           '<tbody>' +
             instOrder.map(function(k) {
               var g = groupedInst[k];
-              var totalGroupAmt = g.rows.reduce(function(sum, r) { return sum + (Number(r.deduction_amount) || 0); }, 0);
+              var totalGroupAmt = g.rows.reduce(function(sum, r) { return sum + (Number(r.amount ?? r.deduction_amount) || 0); }, 0);
               var perEmpAmt = g.rows.length > 0 ? (totalGroupAmt / g.rows.length) : 0;
               var allDeducted = g.rows.length > 0 && g.rows.every(function(r) { return !!r.is_deducted; });
               var badgeHtml = allDeducted

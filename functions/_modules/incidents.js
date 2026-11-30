@@ -115,10 +115,10 @@ export const incidentHandlers = {
       }
 
       const deductedAmount = Math.round(
-        incScheds.reduce((sum, s) => sum + (s.is_deducted ? (Number(s.deduction_amount) || 0) : 0), 0) * 100
+        incScheds.reduce((sum, s) => sum + (s.is_deducted ? (Number(s.amount ?? s.deduction_amount) || 0) : 0), 0) * 100
       ) / 100;
       const totalScheduledAmount = Math.round(
-        incScheds.reduce((sum, s) => sum + (Number(s.deduction_amount) || 0), 0) * 100
+        incScheds.reduce((sum, s) => sum + (Number(s.amount ?? s.deduction_amount) || 0), 0) * 100
       ) / 100;
       const remainingAmount = Math.max(0, Math.round((totalScheduledAmount - deductedAmount) * 100) / 100);
 
