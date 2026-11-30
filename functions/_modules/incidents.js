@@ -61,9 +61,10 @@ export const incidentHandlers = {
       schedulesRows = schedulesRes.results || [];
     }
 
-    const { results: closedSettingsRows } = await env.DB.prepare(`
+    const closedSettingsRes = await db.prepare(`
       SELECT key, value FROM settings WHERE key LIKE 'Period_Status_%'
-    `).all();
+    `).all().catch(() => ({ results: [] }));
+    const closedSettingsRows = closedSettingsRes.results || [];
     const closedPeriodSet = new Set();
     for (const row of (closedSettingsRows || [])) {
       if (String(row.value || '').startsWith('CLOSED')) {
