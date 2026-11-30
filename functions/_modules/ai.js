@@ -2,7 +2,7 @@
  * AI Assistant Module (Gemini Integration)
  */
 import { isUserSuperAdmin, userHasPermission } from './security.js';
-import { getDefaultPeriod, parsePeriodYearMonth } from './date-utils.js';
+import { getDefaultPeriod, parsePeriodYearMonth, getPreviousPeriodStr } from './date-utils.js';
 
 const THAI_MONTHS_FULL = [
   'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -15,6 +15,9 @@ const THAI_MONTHS_ABBR = [
 
 function detectTargetPeriodFromMessage(userMsg, fallbackPeriod) {
   const msg = String(userMsg || '');
+  if (/งวดที่แล้ว|เดือนที่แล้ว|งวดก่อน|เดือนก่อน/.test(msg)) {
+    return { targetPeriod: getPreviousPeriodStr(fallbackPeriod), wasExplicit: true };
+  }
   let foundMonthIdx = -1;
   for (let i = 0; i < THAI_MONTHS_FULL.length; i++) {
     if (msg.includes(THAI_MONTHS_FULL[i]) || msg.includes(THAI_MONTHS_ABBR[i])) {
@@ -225,16 +228,17 @@ export const aiHandlers = {
         return { success: false, message: 'กรุณาระบุคำถาม' };
       }
 
-      // Gather Live Data Context from D1
+      // Gather Live Data Context from D1 (for targetPeriod: either explicit in question or currentPeriod)
       const employees = (await db.prepare('SELECT emp_id, full_name, nickname, department, position, base_salary, status, join_date, branch_id, is_confidential FROM employees ORDER BY emp_id ASC').all()).results || [];
-      const calcs = (await db.prepare('SELECT * FROM payroll_calcs WHERE period = ?').bind(currentPeriod).all()).results || [];
-      const inputs = (await db.prepare('SELECT * FROM monthly_inputs WHERE period = ?').bind(currentPeriod).all()).results || [];
+      const calcs = (await db.prepare('SELECT * FROM payroll_calcs WHERE period = ?').bind(targetPeriod).all()).results || [];
+      const inputs = (await db.prepare('SELECT * FROM monthly_inputs WHERE period = ?').bind(targetPeriod).all()).results || [];
       const settingsRows = (await db.prepare('SELECT key, value FROM settings').all().catch(() => ({ results: [] }))).results || [];
       const settingsMap = {};
       settingsRows.forEach(s => { settingsMap[s.key] = s.value; });
       const compName = settingsMap.CompanyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด';
-      const isPeriodClosed = String(settingsMap[`Period_Status_${currentPeriod}`] || '').startsWith('CLOSED');
       const isTargetPeriodClosed = String(settingsMap[`Period_Status_${targetPeriod}`] || '').startsWith('CLOSED');
+      const isPeriodClosed = isTargetPeriodClosed;
+      const effectivePeriod = targetPeriod;
 
       // Detect specific employees mentioned in question & load their full payroll breakdown
       const mentionedEmployees = detectMentionedEmployees(userMsg, employees);
@@ -326,7 +330,7 @@ export const aiHandlers = {
 
 บริบทข้อมูลจริงของระบบในปัจจุบัน (Live System Context):
 - ชื่อบริษัท: ${compName}
-- งวดเงินเดือนปัจจุบัน: ${currentPeriod} (${isPeriodClosed ? '🔴 ปิดงวดแล้ว' : '🟢 กำลังเปิดคำนวณ'})
+- งวดเงินเดือนที่กำลังสอบถาม: ${effectivePeriod} (${isPeriodClosed ? '🔴 ปิดงวดแล้ว' : '🟢 กำลังเปิดคำนวณ'})${isExplicitTargetPeriod ? ` (งวดหน้าจอปัจจุบัน: ${currentPeriod})` : ''}
 - สิทธิ์ผู้ใช้งาน: ${canViewSalary ? 'ผู้ดูแลระบบ/มีสิทธิ์ดูตัวเลขเงินเดือน' : 'พนักงานทั่วไป (ไม่มีสิทธิ์ดูตัวเลขเงินเดือน ห้ามบอกยอดเงินเด็ดขาด ให้แสดง ฿***)'}
 - จำนวนพนักงานทั้งหมด: ${totalEmployees} คน
 - แผนกทั้งหมด: ${JSON.stringify(deptCounts)}
@@ -398,8 +402,8 @@ ${matchedEmployeeBreakdowns.length > 0 ? `\n- ข้อมูลการคำ�
             `| ประกันสังคม / ภาษี / PF | SSO ${fmtVal(d.sso)}, ภาษี ${fmtVal(d.tax)}, PF ${fmtVal(d.pf)} | -${fmtVal(d.totalDeductions)} |\n` +
             `| **รับสุทธิ (Net Pay)** | | **${fmtVal(b.netPay)}** |`;
         }).join('\n\n---\n\n');
-      } else if (q.includes('สรุป') && (q.includes('งวด') || q.includes('ภาพรวม') || q.includes('ประจำเดือน'))) {
-        reply = `### 📊 สรุปภาพรวมงวดประจำเดือน **${currentPeriod}**\n` +
+      } else if (q.includes('สรุป') && (q.includes('งวด') || q.includes('ภาพรวม') || q.includes('ประจำเดือน') || isExplicitTargetPeriod)) {
+        reply = `### 📊 สรุปภาพรวมงวดประจำเดือน **${effectivePeriod}**\n` +
           `* 🏢 **บริษัท**: ${compName}\n` +
           `* 🔒 **สถานะงวด**: ${isPeriodClosed ? '🔴 ปิดงวดแล้ว (ล็อคผลการคำนวณ)' : '🟢 กำลังเปิดคำนวณ (Open)'}\n` +
           `* 👥 **พนักงานทั้งหมด**: ${totalEmployees} คน (คำนวณแล้ว ${calcs.length} คน)\n` +
@@ -415,29 +419,29 @@ ${matchedEmployeeBreakdowns.length > 0 ? `\n- ข้อมูลการคำ�
           `\n\n💡 *แผนกหลักของบริษัทคือ **โกดัง** (${deptCounts['โกดัง'] || 0} คน)*`;
       } else if (q.includes('ot') || q.includes('โอที') || q.includes('ล่วงเวลา')) {
         if (topOtList.length === 0) {
-          reply = `### ⏱️ ข้อมูลค่าล่วงเวลา (OT) งวด **${currentPeriod}**\nยังไม่มีการบันทึกชั่วโมง OT ในงวดนี้ครับ`;
+          reply = `### ⏱️ ข้อมูลค่าล่วงเวลา (OT) งวด **${effectivePeriod}**\nยังไม่มีการบันทึกชั่วโมง OT ในงวดนี้ครับ`;
         } else {
           let otRows = topOtList.map((x, idx) => `| ${idx+1} | ${x.empId} | ${x.name} | ${x.dept} | **${x.otHours} ชม.** | ${x.otPay} |`).join('\n');
-          reply = `### ⏱️ อันดับพนักงานที่ทำ OT สูงสุดงวด **${currentPeriod}**\n\n` +
+          reply = `### ⏱️ อันดับพนักงานที่ทำ OT สูงสุดงวด **${effectivePeriod}**\n\n` +
             `* รวมชั่วโมง OT ทั้งบริษัท: **${totalOtHours} ชั่วโมง**\n` +
             `* รวมเงิน OT: **${canViewSalary ? '฿' + totalOtPay.toLocaleString('th-TH', {minimumFractionDigits:2}) : '฿***'}**\n\n` +
             `| อันดับ | รหัส | ชื่อ-นามสกุล | แผนก | ชม. OT | รวมเงิน OT |\n|:---:|---|---|---|:---:|:---:|\n` + otRows;
         }
       } else if (q.includes('เบี้ยขยัน') || q.includes('โบนัส')) {
         if (allowanceList.length === 0) {
-          reply = `### 🌟 ข้อมูลเบี้ยขยันและโบนัสงวด **${currentPeriod}**\nงวดนี้ยังไม่มีพนักงานที่ได้รับเบี้ยขยันครับ`;
+          reply = `### 🌟 ข้อมูลเบี้ยขยันและโบนัสงวด **${effectivePeriod}**\nงวดนี้ยังไม่มีพนักงานที่ได้รับเบี้ยขยันครับ`;
         } else {
           let alRows = allowanceList.map((x, idx) => `| ${idx+1} | ${x.empId} | ${x.name} | ${x.dept} | ${x.allowance} |`).join('\n');
-          reply = `### 🌟 รายชื่อพนักงานที่ได้รับเบี้ยขยันงวด **${currentPeriod}** (${allowanceList.length} คน)\n\n` +
+          reply = `### 🌟 รายชื่อพนักงานที่ได้รับเบี้ยขยันงวด **${effectivePeriod}** (${allowanceList.length} คน)\n\n` +
             `* รวมเงินเบี้ยขยันทั้งหมด: **${canViewSalary ? '฿' + totalAllowance.toLocaleString('th-TH', {minimumFractionDigits:2}) : '฿***'}**\n\n` +
             `| # | รหัส | ชื่อ-นามสกุล | แผนก | เบี้ยขยัน |\n|:---:|---|---|---|:---:|\n` + alRows;
         }
       } else if (q.includes('ขาด') || q.includes('ลา') || q.includes('สาย') || q.includes('ป่วย')) {
         if (leaveList.length === 0) {
-          reply = `### 📅 สถิติการขาด / ลา / มาสาย งวด **${currentPeriod}**\nยอดเยี่ยมมากครับ! งวดนี้ไม่มีพนักงานขาดงาน ลากิจ หรือลาป่วยเลยครับ 👏✨`;
+          reply = `### 📅 สถิติการขาด / ลา / มาสาย งวด **${effectivePeriod}**\nยอดเยี่ยมมากครับ! งวดนี้ไม่มีพนักงานขาดงาน ลากิจ หรือลาป่วยเลยครับ 👏✨`;
         } else {
           let lvRows = leaveList.map((x, idx) => `| ${idx+1} | ${x.empId} | ${x.name} | ${x.absent} | ${x.leave} | ${x.sick} | ${x.lateDeduct} |`).join('\n');
-          reply = `### 📅 สรุปรายการ ขาด / ลา / มาสาย งวด **${currentPeriod}** (${leaveList.length} คน)\n\n` +
+          reply = `### 📅 สรุปรายการ ขาด / ลา / มาสาย งวด **${effectivePeriod}** (${leaveList.length} คน)\n\n` +
             `* 🔴 รวมขาดงาน: **${totalAbsent} วัน** (หัก 1.5 เท่า)\n` +
             `* 🟡 รวมลากิจ: **${totalLeave} วัน**\n` +
             `* 🟢 รวมลาป่วย: **${totalSick} วัน**\n\n` +
