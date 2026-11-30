@@ -2,7 +2,190 @@
  * AI Assistant Module (Gemini Integration)
  */
 import { isUserSuperAdmin, userHasPermission } from './security.js';
-import { getDefaultPeriod } from './date-utils.js';
+import { getDefaultPeriod, parsePeriodYearMonth } from './date-utils.js';
+
+const THAI_MONTHS_FULL = [
+  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+];
+const THAI_MONTHS_ABBR = [
+  'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+  'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
+];
+
+function detectTargetPeriodFromMessage(userMsg, fallbackPeriod) {
+  const msg = String(userMsg || '');
+  let foundMonthIdx = -1;
+  for (let i = 0; i < THAI_MONTHS_FULL.length; i++) {
+    if (msg.includes(THAI_MONTHS_FULL[i]) || msg.includes(THAI_MONTHS_ABBR[i])) {
+      foundMonthIdx = i;
+      break;
+    }
+  }
+  if (foundMonthIdx === -1) {
+    return { targetPeriod: fallbackPeriod, wasExplicit: false };
+  }
+
+  const fbParsed = parsePeriodYearMonth(fallbackPeriod);
+  let yearBE = fbParsed.yearBE;
+  const y4 = msg.match(/\b(25\d{2}|20\d{2})\b/);
+  if (y4) {
+    const yNum = parseInt(y4[1], 10);
+    yearBE = yNum < 2400 ? yNum + 543 : yNum;
+  } else {
+    const y2 = msg.match(/(?:ปี|พ\.ศ\.|\s)(\d{2})(?:\s|$)/);
+    if (y2) {
+      const yNum = parseInt(y2[1], 10);
+      if (yNum >= 60 && yNum <= 99) yearBE = 2500 + yNum;
+    }
+  }
+  return { targetPeriod: `${THAI_MONTHS_FULL[foundMonthIdx]} ${yearBE}`, wasExplicit: true };
+}
+
+function getCutoffDateRangeForPeriod(periodStr) {
+  const { yearCE, month } = parsePeriodYearMonth(periodStr);
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const prevYear = month === 1 ? yearCE - 1 : yearCE;
+  const pad = n => String(n).padStart(2, '0');
+  return {
+    startDate: `${prevYear}-${pad(prevMonth)}-26`,
+    endDate: `${yearCE}-${pad(month)}-25`
+  };
+}
+
+function detectMentionedEmployees(userMsg, employees) {
+  const msgLower = String(userMsg || '').toLowerCase();
+  const matched = [];
+  const seen = new Set();
+
+  // 1. Match by emp_id (e.g. EMP040, emp040)
+  const idMatches = msgLower.match(/\bemp\d+\b/gi) || [];
+  for (const rawId of idMatches) {
+    const emp = employees.find(e => String(e.emp_id || '').toLowerCase() === rawId.toLowerCase());
+    if (emp && !seen.has(emp.emp_id)) {
+      seen.add(emp.emp_id);
+      matched.push(emp);
+    }
+  }
+
+  // 2. Match by full_name parts or nickname (>= 2 chars)
+  if (matched.length < 5) {
+    for (const emp of employees) {
+      if (seen.has(emp.emp_id)) continue;
+      const fullNameClean = String(emp.full_name || '')
+        .replace(/^(นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.)\s*/i, '')
+        .trim()
+        .toLowerCase();
+      const firstName = fullNameClean.split(/\s+/)[0] || '';
+      const nick = String(emp.nickname || '').trim().toLowerCase();
+
+      const hitFull = fullNameClean.length >= 3 && msgLower.includes(fullNameClean);
+      const hitFirst = firstName.length >= 3 && msgLower.includes(firstName);
+      const hitNick = nick.length >= 2 && msgLower.includes(nick);
+
+      if (hitFull || hitFirst || hitNick) {
+        seen.add(emp.emp_id);
+        matched.push(emp);
+        if (matched.length >= 5) break;
+      }
+    }
+  }
+  return matched;
+}
+
+async function buildEmployeePayrollBreakdown(db, emp, targetPeriod, canViewSalary, isSuperAdminUser) {
+  const isConf = emp.is_confidential === 1 || emp.is_confidential === '1';
+  if (isConf && !isSuperAdminUser) {
+    return {
+      empId: emp.emp_id,
+      name: emp.full_name,
+      nickname: emp.nickname || '',
+      period: targetPeriod,
+      restricted: true,
+      note: 'พนักงานกลุ่มความลับ (เฉพาะ SuperAdmin เท่านั้นที่ดูตัวเลขเงินเดือนได้)'
+    };
+  }
+
+  const calc = await db.prepare('SELECT * FROM payroll_calcs WHERE period = ? AND emp_id = ?').bind(targetPeriod, emp.emp_id).first().catch(() => null);
+  const inp = await db.prepare('SELECT * FROM monthly_inputs WHERE period = ? AND emp_id = ?').bind(targetPeriod, emp.emp_id).first().catch(() => null);
+  const incRows = (await db.prepare(`
+    SELECT s.amount, s.installment_no, s.total_installments, i.incident_code, i.category, i.title
+    FROM incident_deduction_schedules s
+    JOIN incident_deductions i ON s.incident_id = i.id
+    WHERE s.emp_id = ? AND s.target_period = ? AND i.status = 'APPROVED'
+  `).bind(emp.emp_id, targetPeriod).all().catch(() => ({ results: [] }))).results || [];
+
+  const { startDate, endDate } = getCutoffDateRangeForPeriod(targetPeriod);
+  const lateLogs = (await db.prepare(`
+    SELECT date, late_minutes, overbreak_minutes
+    FROM time_logs
+    WHERE emp_id = ? AND date >= ? AND date <= ? AND (COALESCE(late_minutes,0) > 0 OR COALESCE(overbreak_minutes,0) > 0)
+    ORDER BY date ASC
+  `).bind(emp.emp_id, startDate, endDate).all().catch(() => ({ results: [] }))).results || [];
+
+  const totalLateMinutes = lateLogs.reduce((s, r) => s + (Number(r.late_minutes) || 0) + (Number(r.overbreak_minutes) || 0), 0);
+
+  if (!calc && !inp) {
+    return {
+      empId: emp.emp_id,
+      name: emp.full_name,
+      nickname: emp.nickname || '',
+      department: emp.department || '-',
+      position: emp.position || '-',
+      period: targetPeriod,
+      hasData: false,
+      note: `ยังไม่มีข้อมูลการคำนวณเงินเดือนหรือบันทึกประจำงวด ${targetPeriod}`
+    };
+  }
+
+  const mask = v => (canViewSalary ? Number(v || 0) : '***');
+  return {
+    empId: emp.emp_id,
+    name: emp.full_name,
+    nickname: emp.nickname || '',
+    department: emp.department || '-',
+    position: emp.position || '-',
+    period: targetPeriod,
+    cutoffRange: `${startDate} ถึง ${endDate}`,
+    hasData: true,
+    hasCalculatedPayroll: Boolean(calc),
+    earnings: {
+      baseSalary: mask(calc?.base_salary ?? emp.base_salary),
+      otHours: Number(calc?.ot_hours ?? inp?.ot_hours ?? 0),
+      otRate: mask(calc?.ot_rate ?? inp?.ot_rate ?? 40),
+      otPay: mask(calc?.ot_pay ?? 0),
+      allowance: mask(calc?.allowance ?? inp?.allowance ?? 0),
+      bonus: mask(calc?.bonus ?? inp?.bonus ?? 0),
+      otherIncome: mask(calc?.other_income ?? inp?.other_income ?? 0),
+      grossPay: mask(calc?.gross_pay ?? 0)
+    },
+    attendanceAndDeductions: {
+      absentDays: Number(inp?.absent_days ?? 0),
+      leaveDays: Number(inp?.leave_days ?? 0),
+      sickLeaveDays: Number(inp?.sick_leave_days ?? 0),
+      unpaidSickLeaveDays: Number(inp?.unpaid_sick_leave_days ?? 0),
+      lateDaysCount: lateLogs.length,
+      totalLateMinutes,
+      lateDaysDetail: lateLogs.slice(0, 10).map(l => `${l.date} (สาย ${l.late_minutes || 0} น., เกินพัก ${l.overbreak_minutes || 0} น.)`),
+      lateDeduct: mask(inp?.late_deduct ?? calc?.late_deduct ?? 0),
+      leaveDeduction: mask(calc?.leave_deduction ?? 0),
+      sso: mask(calc?.sso ?? 0),
+      pf: mask(calc?.pf ?? 0),
+      tax: mask(calc?.tax ?? 0),
+      advanceDeduct: mask(calc?.advance_deduct ?? 0),
+      otherDeduct: mask(calc?.other_deduct ?? inp?.other_deduct ?? 0),
+      incidentBreakdown: incRows.map(r => ({
+        code: r.incident_code,
+        title: r.title,
+        installment: `${r.installment_no}/${r.total_installments}`,
+        amount: mask(r.amount)
+      })),
+      totalDeductions: mask(calc?.total_deductions ?? 0)
+    },
+    netPay: mask(calc?.net_pay ?? 0),
+    note: inp?.note || ''
+  };
+}
 
 export const aiHandlers = {
   testGeminiApiKey: async (db, params) => {
@@ -30,21 +213,37 @@ export const aiHandlers = {
     let period = params.period;
       const userMsg = (params.message || '').trim();
       const currentPeriod = period;
+      const { targetPeriod, wasExplicit: isExplicitTargetPeriod } = detectTargetPeriodFromMessage(userMsg, currentPeriod);
       const currentUser = params.user || {};
       const userRole = currentUser.role || 'User';
       const perms = currentUser.permissions || [];
-      const canViewSalary = (currentUser.username === 'admin' || userRole.indexOf('Admin') >= 0 || perms.includes('all') || perms.includes('view_salary'));
+      const callerUsername = currentUser.username || '';
+      const isSuperAdminUser = await isUserSuperAdmin(db, callerUsername);
+      const canViewSalary = (callerUsername === 'admin' || isSuperAdminUser || userRole.indexOf('Admin') >= 0 || perms.includes('all') || perms.includes('view_salary'));
 
       if (!userMsg) {
         return { success: false, message: 'กรุณาระบุคำถาม' };
       }
 
       // Gather Live Data Context from D1
-      const employees = (await db.prepare('SELECT emp_id, full_name, nickname, department, position, base_salary, status, join_date, branch_id FROM employees ORDER BY emp_id ASC').all()).results || [];
+      const employees = (await db.prepare('SELECT emp_id, full_name, nickname, department, position, base_salary, status, join_date, branch_id, is_confidential FROM employees ORDER BY emp_id ASC').all()).results || [];
       const calcs = (await db.prepare('SELECT * FROM payroll_calcs WHERE period = ?').bind(currentPeriod).all()).results || [];
       const inputs = (await db.prepare('SELECT * FROM monthly_inputs WHERE period = ?').bind(currentPeriod).all()).results || [];
-      const compName = (await db.prepare('SELECT value FROM settings WHERE key = "CompanyName"').first())?.value || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด';
-      const isPeriodClosed = (await db.prepare('SELECT value FROM settings WHERE key = ?').bind(`Period_Status_${currentPeriod}`).first())?.value?.startsWith('CLOSED') || false;
+      const settingsRows = (await db.prepare('SELECT key, value FROM settings').all().catch(() => ({ results: [] }))).results || [];
+      const settingsMap = {};
+      settingsRows.forEach(s => { settingsMap[s.key] = s.value; });
+      const compName = settingsMap.CompanyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด';
+      const isPeriodClosed = String(settingsMap[`Period_Status_${currentPeriod}`] || '').startsWith('CLOSED');
+      const isTargetPeriodClosed = String(settingsMap[`Period_Status_${targetPeriod}`] || '').startsWith('CLOSED');
+
+      // Detect specific employees mentioned in question & load their full payroll breakdown
+      const mentionedEmployees = detectMentionedEmployees(userMsg, employees);
+      const matchedEmployeeBreakdowns = [];
+      for (const emp of mentionedEmployees) {
+        matchedEmployeeBreakdowns.push(
+          await buildEmployeePayrollBreakdown(db, emp, targetPeriod, canViewSalary, isSuperAdminUser)
+        );
+      }
 
       // Department Aggregation
       const deptCounts = {};
@@ -139,10 +338,11 @@ ${canViewSalary ? `- ยอดการเงินงวดนี้: เงิ
 - รายการขาดลามาสาย: ${JSON.stringify(leaveList)}
 - สถิติ PTN Time วันนี้ (${todayDate}): เข้างานแล้ว ${todayLogs.length} คน, สาย ${todayLogs.filter(t => (t.late_minutes||0) > 0 || (t.overbreak_minutes||0) > 0).length} คน
 - คำขอรออนุมัติ: คำขอลา ${pendingRow?.pending_leaves || 0} รายการ, ขอโอที ${pendingRow?.pending_ots || 0} รายการ, ขอเบิกฉุกเฉิน ${pendingRow?.pending_advances || 0} รายการ
-- นโยบายบริษัท: เวลาทำงาน 09:30 - 19:00 น. (พัก 13:00 - 14:00 น.), โอทีปกติ 40 บาท/ชม., เบี้ยขยัน 1,000 บ./เดือน, โควตาลาป่วย 10 วัน/ปี (มีใบรับรองแพทย์), ขาดงานหัก 1.5 เท่า
+- นโยบายบริษัท: โอทีปกติ ${settingsMap.DefaultOtRate || 40} บาท/ชม., โควตาลาป่วยมีใบรับรองแพทย์ ${settingsMap.SickLeaveQuota || 30} วัน/ปี (เกินโควตาหรือไม่มีใบรับรองแพทย์หักรายวันตามจริง), ขาดงานหัก ${settingsMap.AbsentDeductionFactor || 2} เท่า, ลากิจหัก ${settingsMap.LeaveDeductionFactor || 1} เท่า
+${matchedEmployeeBreakdowns.length > 0 ? `\n- ข้อมูลการคำนวณเงินเดือนรายบุคคลที่ถูกถามถึง (งวด: ${targetPeriod} • ${isTargetPeriodClosed ? '🔴 ปิดงวดแล้ว' : '🟢 เปิดคำนวณ'}):\n${JSON.stringify(matchedEmployeeBreakdowns, null, 2)}` : (isExplicitTargetPeriod ? `\n- งวดที่ผู้ใช้ระบุในคำถาม: ${targetPeriod} (หากต้องการรายละเอียดรายบุคคล ให้ระบุรหัสพนักงานหรือชื่อพนักงานด้วย)` : '')}
 
 คำถามจากผู้ใช้: "${userMsg}"
-ตอบคำถามโดยอ้างอิงข้อมูลด้านบนนี้อย่างแม่นยำ เป็นประโยชน์ หากขอคำแนะนำหรือวิเคราะห์ให้ตอบเชิงลึกแบบมืออาชีพ
+ตอบคำถามโดยอ้างอิงข้อมูลด้านบนนี้อย่างแม่นยำ เป็นประโยชน์ หากผู้ใช้ถามเรื่องการคำนวณเงินเดือนของพนักงาน ให้แจกแจงเป็นตารางรายรับ-รายหัก และอธิบายสาเหตุการหัก (เช่น สายกี่วันกี่นาที, ขาด/ลา, ค่าเสียหาย/เงินกู้) อย่างชัดเจน
           `.trim();
 
           const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${geminiKey}`, {
@@ -153,8 +353,8 @@ ${canViewSalary ? `- ยอดการเงินงวดนี้: เงิ
                 { role: 'user', parts: [{ text: systemContext }] }
               ],
               generationConfig: {
-                temperature: 0.4,
-                maxOutputTokens: 1000
+                temperature: 0.3,
+                maxOutputTokens: 2048
               }
             })
           });
@@ -177,7 +377,28 @@ ${canViewSalary ? `- ยอดการเงินงวดนี้: เงิ
       const q = userMsg.toLowerCase();
       let reply = '';
 
-      if (q.includes('สรุป') && (q.includes('งวด') || q.includes('ภาพรวม') || q.includes('ประจำเดือน'))) {
+      if (matchedEmployeeBreakdowns.length > 0) {
+        const fmtVal = v => (typeof v === 'number' ? `฿${v.toLocaleString('th-TH', { minimumFractionDigits: 2 })}` : String(v));
+        reply = matchedEmployeeBreakdowns.map(b => {
+          if (b.restricted) return `### 🔒 [${b.empId}] ${b.name}\n${b.note}`;
+          if (!b.hasData) return `### 📋 [${b.empId}] ${b.name} — งวด ${b.period}\n${b.note}`;
+          const e = b.earnings;
+          const d = b.attendanceAndDeductions;
+          return `### 💰 สรุปการคำนวณเงินเดือน [${b.empId}] ${b.name}${b.nickname ? ' (' + b.nickname + ')' : ''}\n` +
+            `* 📅 **งวด:** ${b.period} (รอบลงเวลา ${b.cutoffRange})\n` +
+            `* 🏢 **แผนก / ตำแหน่ง:** ${b.department} / ${b.position}\n\n` +
+            `| รายการ | รายละเอียด | จำนวนเงิน |\n|---|---|---:|\n` +
+            `| เงินเดือนฐาน | - | ${fmtVal(e.baseSalary)} |\n` +
+            `| ค่าล่วงเวลา (OT) | ${e.otHours} ชม. | ${fmtVal(e.otPay)} |\n` +
+            `| เบี้ยขยัน / โบนัส / อื่นๆ | เบี้ยขยัน ${fmtVal(e.allowance)}, โบนัส ${fmtVal(e.bonus)} | ${fmtVal(e.otherIncome)} |\n` +
+            `| **รวมรายได้ (Gross)** | | **${fmtVal(e.grossPay)}** |\n` +
+            `| หักมาสาย | ${d.lateDaysCount} วัน (รวม ${d.totalLateMinutes} นาที) | -${fmtVal(d.lateDeduct)} |\n` +
+            `| หักขาด/ลากิจ/ลาป่วยเกิน | ขาด ${d.absentDays} ว., ลากิจ ${d.leaveDays} ว., ป่วยไม่จ่าย ${d.unpaidSickLeaveDays} ว. | -${fmtVal(d.leaveDeduction)} |\n` +
+            `| หักค่าเสียหาย/เงินกู้/อื่นๆ | ${d.incidentBreakdown.map(x => `${x.code} ${x.title} (${x.installment})`).join(', ') || '-'} | -${fmtVal(d.otherDeduct)} |\n` +
+            `| ประกันสังคม / ภาษี / PF | SSO ${fmtVal(d.sso)}, ภาษี ${fmtVal(d.tax)}, PF ${fmtVal(d.pf)} | -${fmtVal(d.totalDeductions)} |\n` +
+            `| **รับสุทธิ (Net Pay)** | | **${fmtVal(b.netPay)}** |`;
+        }).join('\n\n---\n\n');
+      } else if (q.includes('สรุป') && (q.includes('งวด') || q.includes('ภาพรวม') || q.includes('ประจำเดือน'))) {
         reply = `### 📊 สรุปภาพรวมงวดประจำเดือน **${currentPeriod}**\n` +
           `* 🏢 **บริษัท**: ${compName}\n` +
           `* 🔒 **สถานะงวด**: ${isPeriodClosed ? '🔴 ปิดงวดแล้ว (ล็อคผลการคำนวณ)' : '🟢 กำลังเปิดคำนวณ (Open)'}\n` +
