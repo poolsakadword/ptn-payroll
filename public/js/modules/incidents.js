@@ -191,7 +191,7 @@ function renderIncidentsTable(list) {
   });
 
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:#94a3b8"><i class="fa-regular fa-folder-open" style="font-size:24px;display:block;margin-bottom:8px"></i>ไม่พบรายการตามเงื่อนไขที่เลือก</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#94a3b8"><i class="fa-regular fa-folder-open" style="font-size:24px;display:block;margin-bottom:8px"></i>ไม่พบรายการตามเงื่อนไขที่เลือก</td></tr>';
     return;
   }
 
@@ -309,37 +309,38 @@ function renderIncidentsTable(list) {
         '</span>';
     }
 
+    var totalAmt = Number(i.total_incident_amount) || 0;
     return (
       '<tr style="border-bottom:1px solid #e2e8f0;transition:background 0.2s">' +
-        '<td style="padding:12px 14px;vertical-align:middle;white-space:nowrap">' +
-          '<div style="font-family:monospace;font-weight:800;color:#0f172a;font-size:12.5px">' + (i.incident_code || '#' + i.id) + '</div>' +
-          '<div style="font-size:11px;color:#64748b;margin-top:3px">' + i.incident_date + ' • ' + (i.branch_name || i.branch_id) + '</div>' +
+        '<td style="padding:10px 12px;vertical-align:middle">' +
+          '<div style="font-family:monospace;font-weight:800;color:#0f172a;font-size:12px;white-space:nowrap">' + (i.incident_code || '#' + i.id) + '</div>' +
+          '<div style="font-size:11px;color:#64748b;margin-top:2px">' + i.incident_date + '</div>' +
+          '<div style="font-size:10.5px;color:#94a3b8">' + (i.branch_name || i.branch_id) + '</div>' +
         '</td>' +
-        '<td style="padding:12px 14px;vertical-align:middle">' +
-          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">' +
+        '<td style="padding:10px 12px;vertical-align:middle">' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px">' +
             '<span style="font-size:10.5px;font-weight:700;color:' + cat.color + ';background:' + cat.bg + ';border:1px solid ' + cat.border + ';padding:1px 7px;border-radius:999px;white-space:nowrap">' + cat.label + '</span>' +
             '<span style="font-weight:700;color:#0f172a;font-size:13px">' + i.title + '</span>' +
           '</div>' +
           (i.description ? '<div style="font-size:11.5px;color:#64748b;margin-top:2px;line-height:1.4">' + i.description + '</div>' : '') +
-          (hasPhoto ? '<button type="button" onclick="openIncidentPhotoLightbox(\'inc_' + i.id + '\', \'' + (i.incident_code || '').replace(/'/g, '') + '\', ' + i.id + ')" style="background:#eff6ff;border:1px solid #bfdbfe;padding:3px 9px;border-radius:6px;cursor:pointer;font-size:11px;color:#0284c7;font-weight:700;display:inline-flex;align-items:center;gap:4px;margin-top:5px;white-space:nowrap"><i class="fa-solid fa-camera"></i> ดูรูปหลักฐาน</button>' : '') +
+          (hasPhoto ? '<button type="button" onclick="openIncidentPhotoLightbox(\'inc_' + i.id + '\', \'' + (i.incident_code || '').replace(/'/g, '') + '\', ' + i.id + ')" style="background:#eff6ff;border:1px solid #bfdbfe;padding:2px 8px;border-radius:6px;cursor:pointer;font-size:11px;color:#0284c7;font-weight:700;display:inline-flex;align-items:center;gap:4px;margin-top:4px;white-space:nowrap"><i class="fa-solid fa-camera"></i> ดูรูปหลักฐาน</button>' : '') +
         '</td>' +
-        '<td style="padding:12px 12px;vertical-align:middle;text-align:right;font-family:monospace;font-weight:800;color:#334155;white-space:nowrap;font-size:13px">฿' + (Number(i.total_incident_amount) || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
-        '<td style="padding:12px 12px;vertical-align:middle;text-align:right;white-space:nowrap">' +
+        '<td style="padding:10px 12px;vertical-align:middle;text-align:right;white-space:nowrap">' +
           '<div style="font-family:monospace;font-weight:800;color:#dc2626;font-size:13px">฿' + netAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</div>' +
-          (compAmt > 0 ? '<div style="font-family:monospace;font-size:10.5px;font-weight:700;color:#059669;margin-top:2px">บ.ช่วย ฿' + compAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</div>' : '<div style="font-size:10.5px;color:#94a3b8;margin-top:2px">(บ.ช่วย ฿0.00)</div>') +
+          '<div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-top:3px">' +
+            '<span style="font-weight:700;font-size:10.5px;color:#4338ca;background:#eef2ff;padding:1px 6px;border-radius:999px;border:1px solid #c7d2fe">' + instCount + ' งวด</span>' +
+            (compAmt > 0 ? '<span style="font-size:10.5px;font-weight:700;color:#059669">บ.ช่วย ฿' + compAmt.toLocaleString('th-TH', { maximumFractionDigits: 0 }) + '</span>' : (totalAmt !== netAmt ? '<span style="font-size:10.5px;color:#64748b">รวม ฿' + totalAmt.toLocaleString('th-TH', { maximumFractionDigits: 0 }) + '</span>' : '')) +
+          '</div>' +
         '</td>' +
-        '<td style="padding:12px 14px;vertical-align:middle">' +
-          '<div style="font-size:11px;color:#64748b;margin-bottom:4px;white-space:nowrap">' + empCount + ' ท่าน • คนละ <strong style="color:#0f172a;font-family:monospace">฿' + perPerson.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</strong></div>' +
+        '<td style="padding:10px 12px;vertical-align:middle">' +
+          '<div style="font-size:11px;color:#64748b;margin-bottom:4px">' + empCount + ' ท่าน • คนละ <strong style="color:#0f172a;font-family:monospace">฿' + perPerson.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</strong></div>' +
           '<div style="display:flex;flex-wrap:wrap;gap:4px">' + staffListHtml + '</div>' +
         '</td>' +
-        '<td style="padding:12px 10px;vertical-align:middle;text-align:center;white-space:nowrap">' +
-          '<span style="font-weight:700;font-size:11.5px;color:#4338ca;background:#eef2ff;padding:3px 8px;border-radius:999px;border:1px solid #c7d2fe">' + instCount + ' งวด</span>' +
-        '</td>' +
-        '<td style="padding:12px 12px;vertical-align:middle;text-align:center;white-space:nowrap">' +
+        '<td style="padding:10px 10px;vertical-align:middle;text-align:center;white-space:nowrap">' +
           statusHtml +
         '</td>' +
-        '<td style="padding:12px 14px;vertical-align:middle;text-align:center;white-space:nowrap">' +
-          '<div style="display:inline-flex;gap:4px">' +
+        '<td style="padding:10px 10px;vertical-align:middle;text-align:center">' +
+          '<div style="display:inline-flex;flex-wrap:wrap;justify-content:center;gap:4px">' +
             ((i.category === 'SALARY_ADVANCE' || i.category === 'STAFF_LOAN') ? (
               '<button type="button" class="btn btn-xs" onclick="openIncidentDocument(' + i.id + ')" title="' + (i.category === 'SALARY_ADVANCE' ? 'พิมพ์ใบขอเบิกเงินล่วงหน้า (A4)' : 'พิมพ์สัญญากู้ยืมเงิน (A4)') + '" style="background:' + (i.category === 'SALARY_ADVANCE' ? '#ecfdf5;color:#059669;border:1px solid #a7f3d0' : '#eef2ff;color:#4f46e5;border:1px solid #c7d2fe') + ';font-weight:700">' +
                 '<i class="fa-solid fa-print"></i> ' + (i.category === 'SALARY_ADVANCE' ? 'ใบเบิก' : 'สัญญากู้') +
