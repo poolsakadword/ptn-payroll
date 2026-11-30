@@ -842,7 +842,8 @@ export const attendanceHandlers = {
             const earlyGraceHours = 15 / 60; // ผ่อนผัน 15 นาที
             let evalWorkHours = workHours;
             if (coversAfternoon && outMin !== null && outMin >= lunchStart && outMin <= lunchEnd && inMin !== null) {
-              const morningSpanHours = Math.max(0, Math.round(((Math.min(outMin, lunchStart) - Math.max(inMin, startMin)) / 60) * 100) / 100);
+              const shiftStartMin = timeStringToMinutes(branch && branch.work_start_time) || (lunchStart - Math.round(morningHours * 60));
+              const morningSpanHours = Math.max(0, Math.round(((Math.min(outMin, lunchStart) - Math.max(inMin, shiftStartMin)) / 60) * 100) / 100);
               if (morningSpanHours > evalWorkHours) evalWorkHours = morningSpanHours;
             }
             if (evalWorkHours < (expectedHours - earlyGraceHours)) {
