@@ -840,8 +840,13 @@ export const attendanceHandlers = {
           if (!isUndertimeExempt && row.clock_out && workHours > 0 && !isMorningAbsence && !isAfternoonAbsence) {
             const expectedHours = Math.max(0, targetHours - lateHours);
             const earlyGraceHours = 15 / 60; // ผ่อนผัน 15 นาที
-            if (workHours < (expectedHours - earlyGraceHours)) {
-              const earlyMissing = Math.round((expectedHours - workHours) * 100) / 100;
+            let evalWorkHours = workHours;
+            if (coversAfternoon && outMin !== null && outMin >= lunchStart && outMin <= lunchEnd && inMin !== null) {
+              const morningSpanHours = Math.max(0, Math.round(((Math.min(outMin, lunchStart) - Math.max(inMin, startMin)) / 60) * 100) / 100);
+              if (morningSpanHours > evalWorkHours) evalWorkHours = morningSpanHours;
+            }
+            if (evalWorkHours < (expectedHours - earlyGraceHours)) {
+              const earlyMissing = Math.round((expectedHours - evalWorkHours) * 100) / 100;
               const earlyAmt = earlyMissing * hourlyRate;
               missingHoursMap[row.emp_id] = (missingHoursMap[row.emp_id] || 0) + earlyMissing;
               earlyDeductMap[row.emp_id] = (earlyDeductMap[row.emp_id] || 0) + earlyAmt;
