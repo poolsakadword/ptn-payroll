@@ -61,6 +61,16 @@ export const incidentHandlers = {
       schedulesRows = schedulesRes.results || [];
     }
 
+    const { results: closedSettingsRows } = await env.DB.prepare(`
+      SELECT key, value FROM settings WHERE key LIKE 'Period_Status_%'
+    `).all();
+    const closedPeriodSet = new Set();
+    for (const row of (closedSettingsRows || [])) {
+      if (String(row.value || '').startsWith('CLOSED')) {
+        closedPeriodSet.add(String(row.key).slice('Period_Status_'.length));
+      }
+    }
+
     const schedMap = {};
     for (const s of schedulesRows) {
       if (!schedMap[s.incident_id]) schedMap[s.incident_id] = [];
@@ -68,19 +78,73 @@ export const incidentHandlers = {
     }
 
     const items = incidents.map(inc => {
-      const incScheds = schedMap[inc.id] || [];
+      const rawScheds = schedMap[inc.id] || [];
+      const incScheds = rawScheds.map(s => {
+        const isDeducted = inc.status === 'APPROVED' && (
+          s.status === 'DEDUCTED' ||
+          (s.status === 'SCHEDULED' && closedPeriodSet.has(s.target_period))
+        );
+        return {
+          ...s,
+          is_deducted: isDeducted
+        };
+      });
+
       const empSet = new Set(incScheds.map(s => s.emp_id));
       const empNames = Array.from(empSet).map(empId => {
         const item = incScheds.find(s => s.emp_id === empId);
         return item ? `[${empId}] ${item.full_name}${item.nickname ? ' (' + item.nickname + ')' : ''}` : empId;
       });
 
+      const totalScheduleCount = incScheds.length;
+      const deductedScheduleCount = incScheds.filter(s => s.is_deducted).length;
+
+      const installmentMap = new Map();
+      for (const s of incScheds) {
+        const instKey = String(s.installment_no || s.target_period || '');
+        if (!installmentMap.has(instKey)) installmentMap.set(instKey, []);
+        installmentMap.get(instKey).push(s);
+      }
+      const totalInstallmentCount = installmentMap.size || (incScheds[0]?.total_installments || 0);
+      let deductedInstallmentCount = 0;
+      for (const group of installmentMap.values()) {
+        if (group.length > 0 && group.every(s => s.is_deducted)) {
+          deductedInstallmentCount++;
+        }
+      }
+
+      const deductedAmount = Math.round(
+        incScheds.reduce((sum, s) => sum + (s.is_deducted ? (Number(s.deduction_amount) || 0) : 0), 0) * 100
+      ) / 100;
+      const totalScheduledAmount = Math.round(
+        incScheds.reduce((sum, s) => sum + (Number(s.deduction_amount) || 0), 0) * 100
+      ) / 100;
+      const remainingAmount = Math.max(0, Math.round((totalScheduledAmount - deductedAmount) * 100) / 100);
+
+      let deductionProgressStatus = 'NOT_STARTED';
+      if (inc.status === 'PENDING') {
+        deductionProgressStatus = 'PENDING';
+      } else if (inc.status === 'REJECTED') {
+        deductionProgressStatus = 'REJECTED';
+      } else if (totalScheduleCount > 0 && deductedScheduleCount === totalScheduleCount) {
+        deductionProgressStatus = 'COMPLETED';
+      } else if (deductedScheduleCount > 0) {
+        deductionProgressStatus = 'IN_PROGRESS';
+      }
+
       return {
         ...inc,
         schedules: incScheds,
         involvedEmpCount: empSet.size || inc.split_count || 1,
         involvedEmployeesList: empNames,
-        involvedEmployeesText: empNames.join(', ')
+        involvedEmployeesText: empNames.join(', '),
+        totalScheduleCount,
+        deductedScheduleCount,
+        totalInstallmentCount,
+        deductedInstallmentCount,
+        deductedAmount,
+        remainingAmount,
+        deductionProgressStatus
       };
     });
 

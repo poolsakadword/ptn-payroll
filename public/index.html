@@ -7352,6 +7352,15 @@
               </select>
             </div>
 
+            <div style="display:flex;align-items:center;gap:6px">
+              <span style="font-size:12px;font-weight:700;color:#475569">สถานะการหัก:</span>
+              <select id="incFilterDeductProgress" onchange="renderIncidentsTable(cachedIncidents)" style="font-size:12px;font-weight:600;padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc">
+                <option value="ALL">ทั้งหมด</option>
+                <option value="IN_PROGRESS">⏳ กำลังหัก / ค้างหัก</option>
+                <option value="COMPLETED">✅ หักครบแล้ว</option>
+              </select>
+            </div>
+
             <div class="search-box" style="width:270px;min-width:220px">
               <i class="fa-solid fa-magnifying-glass"></i>
               <input type="text" id="incSearchInput" placeholder="ค้นหา (รหัส, เรื่อง, พนักงาน)..." oninput="renderIncidentsTable(cachedIncidents)" style="width:100%">
@@ -7693,17 +7702,17 @@
     <div class="ins-actions-footer" id="ifeFooter" style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#f8fafc;border-top:1px solid #e2e8f0"></div>
   </aside>
 
-  <script src="js/config.js?v=11.13"></script>
-  <script src="js/modules/core.js?v=11.13"></script>
-  <script src="js/modules/auth.js?v=11.13"></script>
-  <script src="js/modules/branches-holidays.js?v=11.13"></script>
-  <script src="js/modules/payroll.js?v=11.13"></script>
-  <script src="js/modules/employees.js?v=11.13"></script>
-  <script src="js/modules/attendance.js?v=11.13"></script>
-  <script src="js/modules/documents.js?v=11.13"></script>
-  <script src="js/modules/ai-backup.js?v=11.13"></script>
-  <script src="js/modules/notifications.js?v=11.13"></script>
-  <script src="js/modules/incidents.js?v=11.13"></script>
-  <script src="js/app.js?v=11.13"></script>
+  <script src="js/config.js?v=11.14"></script>
+  <script src="js/modules/core.js?v=11.14"></script>
+  <script src="js/modules/auth.js?v=11.14"></script>
+  <script src="js/modules/branches-holidays.js?v=11.14"></script>
+  <script src="js/modules/payroll.js?v=11.14"></script>
+  <script src="js/modules/employees.js?v=11.14"></script>
+  <script src="js/modules/attendance.js?v=11.14"></script>
+  <script src="js/modules/documents.js?v=11.14"></script>
+  <script src="js/modules/ai-backup.js?v=11.14"></script>
+  <script src="js/modules/notifications.js?v=11.14"></script>
+  <script src="js/modules/incidents.js?v=11.14"></script>
+  <script src="js/app.js?v=11.14"></script>
 </body>
 </html>

@@ -172,8 +172,14 @@ function renderIncidentsTable(list) {
 
   var searchQ = (document.getElementById('incSearchInput')?.value || '').trim().toLowerCase();
   var catFilter = (document.getElementById('incFilterCategory')?.value || 'ALL');
+  var progressFilter = (document.getElementById('incFilterDeductProgress')?.value || 'ALL');
   var filtered = list.filter(function(i) {
     if (catFilter && catFilter !== 'ALL' && i.category !== catFilter) return false;
+    if (progressFilter === 'COMPLETED') {
+      if (i.deductionProgressStatus !== 'COMPLETED') return false;
+    } else if (progressFilter === 'IN_PROGRESS') {
+      if (i.deductionProgressStatus !== 'IN_PROGRESS' && i.deductionProgressStatus !== 'NOT_STARTED') return false;
+    }
     if (!searchQ) return true;
     return (
       (i.incident_code || '').toLowerCase().includes(searchQ) ||
@@ -247,6 +253,62 @@ function renderIncidentsTable(list) {
     }
     var hasPhoto = Boolean(i.evidence_photo_url || i.has_evidence_photo);
 
+    var statusHtml = '';
+    if (i.status === 'APPROVED') {
+      var totalInst = Number(i.totalInstallmentCount) || instCount || 1;
+      var dedInst = Number(i.deductedInstallmentCount) || 0;
+      var dedAmt = Number(i.deductedAmount) || 0;
+      var remAmt = Number(i.remainingAmount) || 0;
+      var totalSched = Number(i.totalScheduleCount) || 0;
+      var dedSched = Number(i.deductedScheduleCount) || 0;
+      var pct = totalSched > 0 ? Math.round((dedSched / totalSched) * 100) : 0;
+
+      if (totalSched === 0 || netAmt <= 0) {
+        statusHtml =
+          '<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:#dcfce7;color:#15803d">' +
+            '<i class="fa-solid fa-circle-check"></i> อนุมัติแล้ว (ไม่มีหักเงิน)' +
+          '</span>';
+      } else if (i.deductionProgressStatus === 'COMPLETED') {
+        statusHtml =
+          '<div style="display:inline-flex;flex-direction:column;align-items:center;gap:4px;min-width:140px">' +
+            '<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;background:#dcfce7;color:#15803d">' +
+              '<i class="fa-solid fa-circle-check"></i> หักครบแล้ว (' + dedInst + '/' + totalInst + ' งวด)' +
+            '</span>' +
+            '<div style="width:100%;height:5px;background:#dcfce7;border-radius:999px;overflow:hidden">' +
+              '<div style="width:100%;height:100%;background:#16a34a;border-radius:999px"></div>' +
+            '</div>' +
+            '<div style="font-size:10.5px;font-weight:700;color:#15803d">หักแล้ว ฿' + dedAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</div>' +
+          '</div>';
+      } else if (i.deductionProgressStatus === 'IN_PROGRESS') {
+        statusHtml =
+          '<div style="display:inline-flex;flex-direction:column;align-items:center;gap:4px;min-width:152px">' +
+            '<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;background:#dbeafe;color:#1d4ed8">' +
+              '<i class="fa-solid fa-spinner"></i> กำลังหัก (' + dedInst + '/' + totalInst + ' งวด)' +
+            '</span>' +
+            '<div style="width:100%;height:5px;background:#e2e8f0;border-radius:999px;overflow:hidden">' +
+              '<div style="width:' + pct + '%;height:100%;background:#2563eb;border-radius:999px"></div>' +
+            '</div>' +
+            '<div style="font-size:10.5px;font-weight:600;color:#475569">หักแล้ว <strong style="color:#15803d">฿' + dedAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</strong> / ค้าง <strong style="color:#b91c1c">฿' + remAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</strong></div>' +
+          '</div>';
+      } else {
+        statusHtml =
+          '<div style="display:inline-flex;flex-direction:column;align-items:center;gap:4px;min-width:140px">' +
+            '<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:#f1f5f9;color:#475569">' +
+              '<i class="fa-regular fa-clock"></i> รอหักงวดแรก (0/' + totalInst + ' งวด)' +
+            '</span>' +
+            '<div style="width:100%;height:5px;background:#e2e8f0;border-radius:999px;overflow:hidden">' +
+              '<div style="width:0%;height:100%;background:#2563eb;border-radius:999px"></div>' +
+            '</div>' +
+            '<div style="font-size:10.5px;font-weight:600;color:#64748b">ค้างหัก ฿' + remAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</div>' +
+          '</div>';
+      }
+    } else {
+      statusHtml =
+        '<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:' + st.bg + ';color:' + st.color + '">' +
+          '<i class="fa-solid ' + st.icon + '"></i> ' + st.label +
+        '</span>';
+    }
+
     return (
       '<tr style="border-bottom:1px solid #e2e8f0;transition:background 0.2s">' +
         '<td style="padding:12px 14px;vertical-align:middle;white-space:nowrap">' +
@@ -274,9 +336,7 @@ function renderIncidentsTable(list) {
           '<span style="font-weight:700;font-size:11.5px;color:#4338ca;background:#eef2ff;padding:3px 8px;border-radius:999px;border:1px solid #c7d2fe">' + instCount + ' งวด</span>' +
         '</td>' +
         '<td style="padding:12px 12px;vertical-align:middle;text-align:center;white-space:nowrap">' +
-          '<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:' + st.bg + ';color:' + st.color + '">' +
-            '<i class="fa-solid ' + st.icon + '"></i> ' + st.label +
-          '</span>' +
+          statusHtml +
         '</td>' +
         '<td style="padding:12px 14px;vertical-align:middle;text-align:center;white-space:nowrap">' +
           '<div style="display:inline-flex;gap:4px">' +
@@ -641,8 +701,11 @@ function openReviewIncidentModal(id) {
   // Populate Start Period Select
   var periodSelect = document.getElementById('revIncStartPeriod');
   if (periodSelect) {
-    var activePeriod = State.period || getThaiDefaultPeriodClient();
-    var periods = getThaiNextPeriodsList(activePeriod, 12);
+    var activePeriod = (inc.schedules && inc.schedules[0] && inc.schedules[0].target_period) || State.period || getThaiDefaultPeriodClient();
+    var periods = getThaiNextPeriodsList(State.period || getThaiDefaultPeriodClient(), 12);
+    if (activePeriod && periods.indexOf(activePeriod) === -1) {
+      periods.unshift(activePeriod);
+    }
     periodSelect.innerHTML = periods.map(function(p) {
       return '<option value="' + p + '">' + p + '</option>';
     }).join('');
@@ -704,10 +767,64 @@ function updateReviewSchedulePreview() {
       '• แบ่งผ่อนชำระ <strong>' + installments + ' งวด</strong> ตกคนละประมาณ <strong>฿' + perPersonPerInstallment.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + ' / งวด</strong>';
   }
 
-  // Generate period lines preview
-  var futurePeriods = getThaiNextPeriodsList(startPeriod, installments);
   var tableContainer = document.getElementById('revIncSchedulePreviewTable');
   if (tableContainer) {
+    if (inc.status === 'APPROVED' && inc.schedules && inc.schedules.length > 0) {
+      var groupedInst = {};
+      var instOrder = [];
+      inc.schedules.forEach(function(s) {
+        var k = String(s.installment_no || 1);
+        if (!groupedInst[k]) {
+          groupedInst[k] = {
+            installment_no: s.installment_no || 1,
+            total_installments: s.total_installments || inc.totalInstallmentCount || 1,
+            target_period: s.target_period,
+            rows: []
+          };
+          instOrder.push(k);
+        }
+        groupedInst[k].rows.push(s);
+      });
+      instOrder.sort(function(a, b) { return Number(a) - Number(b); });
+
+      tableContainer.innerHTML =
+        '<table style="width:100%;border-collapse:collapse;font-size:11.5px">' +
+          '<thead>' +
+            '<tr style="background:#f1f5f9;color:#475569;text-align:left">' +
+              '<th style="padding:6px 10px">งวดที่</th>' +
+              '<th style="padding:6px 10px">งวดเงินเดือนเป้าหมาย</th>' +
+              '<th style="padding:6px 10px;text-align:right">ยอดหักต่อคน</th>' +
+              '<th style="padding:6px 10px;text-align:right">ยอดหักรวม (' + empCount + ' คน)</th>' +
+              '<th style="padding:6px 10px;text-align:center">สถานะการหัก</th>' +
+            '</tr>' +
+          '</thead>' +
+          '<tbody>' +
+            instOrder.map(function(k) {
+              var g = groupedInst[k];
+              var totalGroupAmt = g.rows.reduce(function(sum, r) { return sum + (Number(r.deduction_amount) || 0); }, 0);
+              var perEmpAmt = g.rows.length > 0 ? (totalGroupAmt / g.rows.length) : 0;
+              var allDeducted = g.rows.length > 0 && g.rows.every(function(r) { return !!r.is_deducted; });
+              var badgeHtml = allDeducted
+                ? '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#dcfce7;color:#15803d">✅ หักแล้ว (ปิดงวด)</span>'
+                : '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#fef3c7;color:#b45309">⏳ รอหัก</span>';
+
+              return (
+                '<tr style="border-bottom:1px solid #e2e8f0">' +
+                  '<td style="padding:6px 10px;font-weight:700">' + g.installment_no + ' / ' + g.total_installments + '</td>' +
+                  '<td style="padding:6px 10px;font-weight:600;color:#1e3a8a"><i class="fa-solid fa-calendar-days" style="margin-right:4px"></i> ' + escapeHtml(g.target_period) + '</td>' +
+                  '<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:700;color:#dc2626">฿' + perEmpAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
+                  '<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:800;color:#b91c1c">฿' + totalGroupAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
+                  '<td style="padding:6px 10px;text-align:center;white-space:nowrap">' + badgeHtml + '</td>' +
+                '</tr>'
+              );
+            }).join('') +
+          '</tbody>' +
+        '</table>';
+      return;
+    }
+
+    // Generate period lines preview
+    var futurePeriods = getThaiNextPeriodsList(startPeriod, installments);
     tableContainer.innerHTML =
       '<table style="width:100%;border-collapse:collapse;font-size:11.5px">' +
         '<thead>' +
