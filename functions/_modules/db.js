@@ -266,6 +266,30 @@ export async function ensureGlobalSchemas(db) {
       )
     `).run().catch(() => {});
     await db.prepare("CREATE INDEX IF NOT EXISTS idx_salary_history_emp ON salary_history(emp_id, changed_at DESC)").run().catch(() => {});
+
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS employee_warnings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ref_code TEXT NOT NULL,
+        emp_id TEXT NOT NULL,
+        warn_date TEXT NOT NULL,
+        incident_date TEXT NOT NULL,
+        level TEXT NOT NULL DEFAULT 'FIRST',
+        category TEXT NOT NULL DEFAULT 'ATTENDANCE',
+        signatory_name TEXT DEFAULT '',
+        signatory_title TEXT DEFAULT '',
+        witness_name TEXT DEFAULT '',
+        paper_html TEXT NOT NULL DEFAULT '',
+        ack_status TEXT NOT NULL DEFAULT 'PENDING_SIGN',
+        ack_date TEXT DEFAULT '',
+        ack_note TEXT DEFAULT '',
+        created_by TEXT DEFAULT 'Admin',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `).run().catch(() => {});
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_employee_warnings_emp ON employee_warnings(emp_id, warn_date DESC)").run().catch(() => {});
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_employee_warnings_ref ON employee_warnings(ref_code)").run().catch(() => {});
   } catch(e) {
     console.warn('ensureGlobalSchemas note:', e);
   }

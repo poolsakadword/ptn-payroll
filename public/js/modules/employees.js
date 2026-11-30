@@ -1187,8 +1187,71 @@ function openEditEmployeeModal(empId) {
       salHistSec.style.display = 'none';
     }
   }
+  var warnHistSec = document.getElementById('empWarningsHistorySection');
+  if (warnHistSec) {
+    warnHistSec.style.display = 'block';
+    loadEmployeeWarningsHistory(e.empId, 'empWarningsHistoryList');
+  }
   switchEmpModalTab('basic');
   openModal('empModal');
+}
+
+async function loadEmployeeWarningsHistory(empId, containerId) {
+  var el = document.getElementById(containerId);
+  if (!el || !empId || typeof callAPI !== 'function') return;
+  el.innerHTML = '<div style="color:#94a3b8;font-size:11.5px"><i class="fa-solid fa-spinner fa-spin"></i> กำลังโหลดประวัติหนังสือเตือน...</div>';
+  try {
+    var res = await callAPI('getEmployeeWarnings', { empId: empId });
+    var list = (res && res.success && Array.isArray(res.warnings)) ? res.warnings : [];
+    if (list.length === 0) {
+      el.innerHTML = '<div style="color:#64748b;font-size:11.5px;padding:6px 0">ยังไม่มีประวัติหนังสือเตือนทางวินัยในระบบ</div>';
+      return;
+    }
+    var levelMap = {
+      FIRST: { label: 'ครั้งที่ ๑', bg: '#fef3c7', color: '#92400e' },
+      SECOND: { label: 'ครั้งที่ ๒', bg: '#ffedd5', color: '#c2410c' },
+      FINAL: { label: 'ครั้งสุดท้าย', bg: '#fee2e2', color: '#b91c1c' }
+    };
+    var ackMap = {
+      PENDING_SIGN: { label: '⏳ รอเซ็นรับทราบ', color: '#b45309' },
+      SIGNED: { label: '✅ เซ็นรับทราบแล้ว', color: '#15803d' },
+      REFUSED: { label: '⚠️ ปฏิเสธลงนาม', color: '#b91c1c' }
+    };
+    window._empProfileWarningsCache = list;
+    el.innerHTML =
+      '<div style="font-size:11px;color:#9a3412;margin-bottom:6px">ประวัติทั้งหมด <strong>' + list.length + '</strong> ฉบับ (ในรอบ 1 ปี: <strong>' + (res.recentCount1Yr || 0) + '</strong> ฉบับ)</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px">' +
+      list.map(function(w) {
+        var lm = levelMap[w.level] || levelMap.FIRST;
+        var am = ackMap[w.ack_status] || ackMap.PENDING_SIGN;
+        return (
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #fed7aa;border-radius:8px;padding:7px 10px">' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+              '<span style="font-family:monospace;font-weight:800;color:#0f172a;font-size:11.5px">' + esc(w.ref_code) + '</span>' +
+              '<span style="padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;background:' + lm.bg + ';color:' + lm.color + '">' + lm.label + '</span>' +
+              '<span style="font-size:11px;color:#64748b">ออกวันที่ ' + esc(w.warn_date) + '</span>' +
+              '<span style="font-size:11px;font-weight:700;color:' + am.color + '">' + am.label + '</span>' +
+            '</div>' +
+            '<button type="button" class="btn btn-xs btn-outline" onclick="openSavedWarningFromEmpProfile(' + w.id + ')" style="font-size:11px"><i class="fa-solid fa-print"></i> ดู / พิมพ์ซ้ำ</button>' +
+          '</div>'
+        );
+      }).join('') +
+      '</div>';
+  } catch (err) {
+    el.innerHTML = '<div style="color:#dc2626;font-size:11.5px">โหลดประวัติไม่สำเร็จ</div>';
+  }
+}
+
+function openSavedWarningFromEmpProfile(id) {
+  var rec = (window._empProfileWarningsCache || []).find(function(w) { return Number(w.id) === Number(id); });
+  if (!rec || typeof openDisciplinaryWarningModal !== 'function') return;
+  openDisciplinaryWarningModal(rec.emp_id, { savedRecord: rec });
+}
+
+function openWarningFromEmployeeModal() {
+  var empId = document.getElementById('mEmpId')?.value || document.getElementById('empOrigId')?.value;
+  if (!empId || typeof openDisciplinaryWarningModal !== 'function') return;
+  openDisciplinaryWarningModal(empId);
 }
 
 function formatThaiDateTimeShort(dtStr) {

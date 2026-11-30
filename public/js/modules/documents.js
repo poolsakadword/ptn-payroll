@@ -2750,45 +2750,89 @@ function printStaffLoanDoc() {
 }
 
 // ==============================================================================
-// 7. DISCIPLINARY WARNING LETTER CONTROLLER (A4 EDITABLE)
+// 7. DISCIPLINARY WARNING LETTER CONTROLLER (A4 EDITABLE + DB HISTORY)
 // ==============================================================================
 var _activeWarnDocEmpId = null;
+var _activeWarnDocId = null;
+var _cachedWarningHistory = [];
 
-function openDisciplinaryWarningModal(targetEmpId, prefill) {
-  var picked = getDocCenterSelectedEmployee(targetEmpId || (prefill && prefill.empId), { allowResigned: false });
+async function openDisciplinaryWarningModal(targetEmpId, prefill) {
+  var p = prefill || {};
+  var saved = p.savedRecord || null;
+  var picked = getDocCenterSelectedEmployee(targetEmpId || (saved && saved.emp_id) || p.empId, { allowResigned: Boolean(saved) });
   if (!picked) return;
   _activeWarnDocEmpId = picked.emp.empId;
+  _activeWarnDocId = saved ? saved.id : null;
 
-  var p = prefill || {};
-  var todayIso = p.date || new Date().toISOString().substring(0, 10);
+  var todayIso = (saved && saved.warn_date) || p.date || new Date(Date.now() + 7 * 3600 * 1000).toISOString().substring(0, 10);
   var ym = todayIso.replace(/-/g, '').substring(0, 6);
 
   var refEl = document.getElementById('modalWarnRefCode');
-  if (refEl) refEl.value = p.refCode || ('WARN-' + ym + '-001');
+  if (refEl) refEl.value = (saved && saved.ref_code) || p.refCode || ('WARN-' + ym + '-001');
 
   var dateEl = document.getElementById('modalWarnDate');
   if (dateEl) dateEl.value = todayIso;
 
   var incDateEl = document.getElementById('modalWarnIncidentDate');
-  if (incDateEl) incDateEl.value = p.incidentDate || todayIso;
+  if (incDateEl) incDateEl.value = (saved && saved.incident_date) || p.incidentDate || todayIso;
 
   var levelEl = document.getElementById('modalWarnLevel');
-  if (levelEl) levelEl.value = p.level || 'FIRST';
+  if (levelEl) levelEl.value = (saved && saved.level) || p.level || 'FIRST';
 
   var catEl = document.getElementById('modalWarnCategory');
-  if (catEl) catEl.value = p.category || 'ATTENDANCE';
+  if (catEl) catEl.value = (saved && saved.category) || p.category || 'ATTENDANCE';
 
   var signEl = document.getElementById('modalWarnSignName');
-  if (signEl) signEl.value = State.company.signatoryName || 'นางสาวประภัสสร เกียรติดำรง';
+  if (signEl) signEl.value = (saved && saved.signatory_name) || State.company.signatoryName || 'นางสาวประภัสสร เกียรติดำรง';
 
   var titleEl = document.getElementById('modalWarnSignTitle');
-  if (titleEl) titleEl.value = State.company.signatoryTitle || 'ผู้จัดการฝ่ายทรัพยากรบุคคล';
+  if (titleEl) titleEl.value = (saved && saved.signatory_title) || State.company.signatoryTitle || 'ผู้จัดการฝ่ายทรัพยากรบุคคล';
 
   var witnessEl = document.getElementById('modalWarnWitnessName');
-  if (witnessEl) witnessEl.value = p.witnessName || '';
+  if (witnessEl) witnessEl.value = (saved && saved.witness_name) || p.witnessName || '';
 
-  renderWarningLetterModalPaper(_activeWarnDocEmpId);
+  var bannerEl = document.getElementById('warnHistorySuggestionBanner');
+  if (bannerEl) {
+    bannerEl.style.display = 'none';
+    bannerEl.innerHTML = '';
+  }
+
+  if (saved && saved.paper_html) {
+    var paper = document.getElementById('warningLetterPaper');
+    if (paper) paper.innerHTML = saved.paper_html;
+    if (bannerEl) {
+      bannerEl.style.display = 'flex';
+      bannerEl.innerHTML =
+        '<span><i class="fa-solid fa-folder-open"></i> กำลังเปิดดูเอกสารที่บันทึกไว้: <strong>' + esc(saved.ref_code) + '</strong> (แก้ไขข้อความแล้วกดบันทึกทับ หรือสั่งพิมพ์ซ้ำได้)</span>';
+    }
+  } else {
+    renderWarningLetterModalPaper(_activeWarnDocEmpId);
+  }
+
   openModal('warningLetterModal');
+
+  // Auto-fetch employee's 1-year warning history to suggest running code & next level
+  if (!saved && typeof callAPI === 'function') {
+    try {
+      var res = await callAPI('getEmployeeWarnings', { empId: _activeWarnDocEmpId, warnDate: todayIso });
+      if (res && res.success && _activeWarnDocEmpId === picked.emp.empId && !_activeWarnDocId) {
+        if (refEl && res.nextRefCode && !p.refCode) refEl.value = res.nextRefCode;
+        var levelNames = { FIRST: 'ครั้งที่ ๑', SECOND: 'ครั้งที่ ๒', FINAL: 'ครั้งสุดท้าย / ภาคทัณฑ์' };
+        if (!p.level && res.suggestedLevel && levelEl) {
+          levelEl.value = res.suggestedLevel;
+          renderWarningLetterModalPaper(_activeWarnDocEmpId);
+        }
+        if (bannerEl && Number(res.recentCount1Yr) > 0) {
+          bannerEl.style.display = 'flex';
+          bannerEl.innerHTML =
+            '<span><i class="fa-solid fa-clock-rotate-left"></i> พนักงานคนนี้มีประวัติหนังสือเตือนในรอบ 1 ปี จำนวน <strong>' + res.recentCount1Yr + ' ฉบับ</strong> → แนะนำ: <strong>' + (levelNames[res.suggestedLevel] || res.suggestedLevel) + '</strong></span>' +
+            '<button type="button" class="btn btn-xs btn-slate" onclick="openWarningHistoryModal(\'' + esc(_activeWarnDocEmpId) + '\')">ดูประวัติเดิม</button>';
+        }
+      }
+    } catch (err) {
+      console.warn('getEmployeeWarnings suggestion err:', err);
+    }
+  }
 }
 
 function onWarningLetterParamChanged() {
@@ -2926,14 +2970,216 @@ function resetWarningLetterModalPaper() {
   showToast('คืนค่าข้อความเริ่มต้นเรียบร้อยแล้ว', 'info');
 }
 
-function printWarningLetterDoc() {
+async function saveWarningLetterToDb(silent) {
+  if (!_activeWarnDocEmpId || typeof callAPI !== 'function') return null;
+  var paper = document.getElementById('warningLetterPaper');
+  var payload = {
+    id: _activeWarnDocId || undefined,
+    empId: _activeWarnDocEmpId,
+    refCode: (document.getElementById('modalWarnRefCode')?.value || '').trim(),
+    warnDate: document.getElementById('modalWarnDate')?.value || '',
+    incidentDate: document.getElementById('modalWarnIncidentDate')?.value || '',
+    level: document.getElementById('modalWarnLevel')?.value || 'FIRST',
+    category: document.getElementById('modalWarnCategory')?.value || 'ATTENDANCE',
+    signatoryName: (document.getElementById('modalWarnSignName')?.value || '').trim(),
+    signatoryTitle: (document.getElementById('modalWarnSignTitle')?.value || '').trim(),
+    witnessName: (document.getElementById('modalWarnWitnessName')?.value || '').trim(),
+    paperHtml: paper ? paper.innerHTML : '',
+    username: (State.currentUser && State.currentUser.username) || 'Admin'
+  };
+
+  var btn = document.getElementById('btnSaveWarningLetter');
+  if (btn && !silent) btn.disabled = true;
+  try {
+    var res = await callAPI('saveEmployeeWarning', payload);
+    if (res && res.success && res.warning) {
+      _activeWarnDocId = res.warning.id;
+      var refEl = document.getElementById('modalWarnRefCode');
+      if (refEl && res.warning.ref_code) refEl.value = res.warning.ref_code;
+      if (!silent) showToast('บันทึกหนังสือเตือน ' + (res.warning.ref_code || '') + ' ลงระบบเรียบร้อยแล้ว', 'success');
+      if (typeof loadEmployeeWarningsHistory === 'function') {
+        var empOrig = document.getElementById('empOrigId')?.value;
+        if (empOrig && empOrig === _activeWarnDocEmpId) {
+          loadEmployeeWarningsHistory(_activeWarnDocEmpId, 'empWarningsHistoryList');
+        }
+      }
+      return res.warning;
+    } else if (!silent) {
+      showToast((res && res.message) || 'ไม่สามารถบันทึกหนังสือเตือนได้', 'error');
+    }
+  } catch (err) {
+    if (!silent) showToast('เกิดข้อผิดพลาดในการบันทึก: ' + err.message, 'error');
+  } finally {
+    if (btn && !silent) btn.disabled = false;
+  }
+  return null;
+}
+
+async function printWarningLetterDoc() {
+  await saveWarningLetterToDb(true);
   printDocCenterModal('printing-warning-letter');
+}
+
+async function openWarningHistoryModal(filterEmpId) {
+  var searchEl = document.getElementById('warnHistSearchInput');
+  if (searchEl) searchEl.value = filterEmpId ? String(filterEmpId) : '';
+  openModal('warningHistoryModal');
+  await loadWarningHistoryList();
+}
+
+async function loadWarningHistoryList() {
+  var tbody = document.getElementById('warningHistoryTableBody');
+  if (tbody) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:#94a3b8"><i class="fa-solid fa-spinner fa-spin"></i> กำลังโหลดประวัติหนังสือเตือน...</td></tr>';
+  }
+  try {
+    var res = await callAPI('getEmployeeWarnings', {});
+    _cachedWarningHistory = (res && res.success && Array.isArray(res.warnings)) ? res.warnings : [];
+    renderWarningHistoryTable();
+  } catch (err) {
+    if (tbody) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:#dc2626">โหลดข้อมูลไม่สำเร็จ: ' + esc(err.message) + '</td></tr>';
+    }
+  }
+}
+
+function renderWarningHistoryTable() {
+  var tbody = document.getElementById('warningHistoryTableBody');
+  if (!tbody) return;
+
+  var q = (document.getElementById('warnHistSearchInput')?.value || '').trim().toLowerCase();
+  var ackF = document.getElementById('warnHistAckFilter')?.value || 'ALL';
+  var lvlF = document.getElementById('warnHistLevelFilter')?.value || 'ALL';
+
+  var filtered = (_cachedWarningHistory || []).filter(function(w) {
+    if (ackF !== 'ALL' && w.ack_status !== ackF) return false;
+    if (lvlF !== 'ALL' && w.level !== lvlF) return false;
+    if (!q) return true;
+    return (
+      String(w.ref_code || '').toLowerCase().includes(q) ||
+      String(w.emp_id || '').toLowerCase().includes(q) ||
+      String(w.full_name || '').toLowerCase().includes(q) ||
+      String(w.nickname || '').toLowerCase().includes(q)
+    );
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:28px;color:#94a3b8"><i class="fa-regular fa-folder-open" style="font-size:22px;display:block;margin-bottom:6px"></i>ไม่พบประวัติหนังสือเตือนตามเงื่อนไขที่เลือก</td></tr>';
+    return;
+  }
+
+  var levelBadges = {
+    FIRST: { label: 'ครั้งที่ ๑', bg: '#fef3c7', color: '#92400e', border: '#fde68a' },
+    SECOND: { label: 'ครั้งที่ ๒', bg: '#ffedd5', color: '#c2410c', border: '#fed7aa' },
+    FINAL: { label: 'ครั้งสุดท้าย', bg: '#fee2e2', color: '#b91c1c', border: '#fecaca' }
+  };
+  var catLabels = {
+    ATTENDANCE: 'การมาทำงาน (ขาด/สาย)',
+    DISCIPLINE: 'ระเบียบวินัย',
+    PERFORMANCE: 'การปฏิบัติงาน',
+    OTHER: 'อื่นๆ'
+  };
+
+  tbody.innerHTML = filtered.map(function(w) {
+    var lb = levelBadges[w.level] || levelBadges.FIRST;
+    var nick = w.nickname ? ' (' + esc(w.nickname) + ')' : '';
+    var ackSel =
+      '<select onchange="changeWarningAckStatus(' + w.id + ', this.value)" style="padding:4px 8px;border-radius:8px;font-size:11.5px;font-weight:700;border:1px solid #cbd5e1;background:' +
+        (w.ack_status === 'SIGNED' ? '#dcfce7;color:#15803d' : (w.ack_status === 'REFUSED' ? '#fee2e2;color:#b91c1c' : '#fef3c7;color:#92400e')) + '">' +
+        '<option value="PENDING_SIGN"' + (w.ack_status === 'PENDING_SIGN' ? ' selected' : '') + '>⏳ รอเซ็นรับทราบ</option>' +
+        '<option value="SIGNED"' + (w.ack_status === 'SIGNED' ? ' selected' : '') + '>✅ เซ็นรับทราบแล้ว</option>' +
+        '<option value="REFUSED"' + (w.ack_status === 'REFUSED' ? ' selected' : '') + '>⚠️ ปฏิเสธลงนาม</option>' +
+      '</select>';
+
+    return (
+      '<tr style="border-bottom:1px solid #e2e8f0">' +
+        '<td style="padding:10px 12px;vertical-align:middle">' +
+          '<div style="font-family:monospace;font-weight:800;color:#0f172a">' + esc(w.ref_code) + '</div>' +
+          '<div style="font-size:11px;color:#64748b;margin-top:2px">' + esc(w.warn_date) + '</div>' +
+        '</td>' +
+        '<td style="padding:10px 12px;vertical-align:middle">' +
+          '<div style="font-weight:700;color:#1e293b">[' + esc(w.emp_id) + '] ' + esc(w.full_name || w.emp_id) + nick + '</div>' +
+          '<div style="font-size:11px;color:#64748b;margin-top:2px">' + esc(w.branch_name || w.branch_id || '-') + ' • ' + esc(w.department || '-') + '</div>' +
+        '</td>' +
+        '<td style="padding:10px 12px;vertical-align:middle">' +
+          '<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:' + lb.bg + ';color:' + lb.color + ';border:1px solid ' + lb.border + '">' + lb.label + '</span>' +
+          '<div style="font-size:11px;color:#64748b;margin-top:3px">' + esc(catLabels[w.category] || w.category) + '</div>' +
+        '</td>' +
+        '<td style="padding:10px 12px;vertical-align:middle">' +
+          ackSel +
+          (w.ack_date ? '<div style="font-size:10.5px;color:#64748b;margin-top:2px">วันที่: ' + esc(w.ack_date) + '</div>' : '') +
+        '</td>' +
+        '<td style="padding:10px 12px;vertical-align:middle;text-align:center">' +
+          '<div style="display:inline-flex;gap:4px">' +
+            '<button type="button" class="btn btn-xs btn-primary" onclick="reprintWarningFromHistory(' + w.id + ')" title="ดู / แก้ไข / พิมพ์ซ้ำ"><i class="fa-solid fa-print"></i> พิมพ์ซ้ำ</button>' +
+            '<button type="button" class="btn btn-xs btn-danger" onclick="deleteWarningFromHistory(' + w.id + ')" title="ลบประวัติ"><i class="fa-solid fa-trash"></i></button>' +
+          '</div>' +
+        '</td>' +
+      '</tr>'
+    );
+  }).join('');
+}
+
+function reprintWarningFromHistory(id) {
+  var rec = (_cachedWarningHistory || []).find(function(w) { return Number(w.id) === Number(id); });
+  if (!rec) return;
+  closeModal('warningHistoryModal');
+  openDisciplinaryWarningModal(rec.emp_id, { savedRecord: rec });
+}
+
+async function changeWarningAckStatus(id, ackStatus) {
+  try {
+    var res = await callAPI('updateWarningAckStatus', {
+      id: id,
+      ackStatus: ackStatus,
+      username: (State.currentUser && State.currentUser.username) || 'Admin'
+    });
+    if (res && res.success) {
+      var item = (_cachedWarningHistory || []).find(function(w) { return Number(w.id) === Number(id); });
+      if (item && res.warning) {
+        item.ack_status = res.warning.ack_status;
+        item.ack_date = res.warning.ack_date;
+      }
+      renderWarningHistoryTable();
+      showToast('อัปเดตสถานะการรับทราบเรียบร้อยแล้ว', 'success');
+    } else {
+      showToast((res && res.message) || 'อัปเดตสถานะไม่สำเร็จ', 'error');
+    }
+  } catch (err) {
+    showToast('เกิดข้อผิดพลาด: ' + err.message, 'error');
+  }
+}
+
+async function deleteWarningFromHistory(id) {
+  if (!confirm('ต้องการลบประวัติหนังสือเตือนฉบับนี้ออกจากระบบใช่หรือไม่?')) return;
+  try {
+    var res = await callAPI('deleteEmployeeWarning', {
+      id: id,
+      username: (State.currentUser && State.currentUser.username) || 'Admin'
+    });
+    if (res && res.success) {
+      _cachedWarningHistory = (_cachedWarningHistory || []).filter(function(w) { return Number(w.id) !== Number(id); });
+      renderWarningHistoryTable();
+      showToast('ลบประวัติหนังสือเตือนเรียบร้อยแล้ว', 'success');
+    } else {
+      showToast((res && res.message) || 'ลบไม่สำเร็จ', 'error');
+    }
+  } catch (err) {
+    showToast('เกิดข้อผิดพลาด: ' + err.message, 'error');
+  }
 }
 
 window.openDisciplinaryWarningModal = openDisciplinaryWarningModal;
 window.onWarningLetterParamChanged = onWarningLetterParamChanged;
 window.onWarningLetterCategoryChanged = onWarningLetterCategoryChanged;
 window.resetWarningLetterModalPaper = resetWarningLetterModalPaper;
+window.saveWarningLetterToDb = saveWarningLetterToDb;
 window.printWarningLetterDoc = printWarningLetterDoc;
+window.openWarningHistoryModal = openWarningHistoryModal;
+window.loadWarningHistoryList = loadWarningHistoryList;
+window.renderWarningHistoryTable = renderWarningHistoryTable;
+window.reprintWarningFromHistory = reprintWarningFromHistory;
+window.changeWarningAckStatus = changeWarningAckStatus;
+window.deleteWarningFromHistory = deleteWarningFromHistory;
 
 // ==========================================

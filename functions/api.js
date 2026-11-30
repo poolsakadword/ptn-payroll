@@ -19,6 +19,7 @@ import { backupHandlers } from './_modules/backup.js';
 import { aiHandlers } from './_modules/ai.js';
 import { storageHandlers } from './_modules/storage.js';
 import { incidentHandlers } from './_modules/incidents.js';
+import { warningHandlers } from './_modules/warnings.js';
 
 const actionHandlers = {
   ...authHandlers,
@@ -32,6 +33,7 @@ const actionHandlers = {
   ...aiHandlers,
   ...storageHandlers,
   ...incidentHandlers,
+  ...warningHandlers,
 };
 
 export async function onRequest(context) {
