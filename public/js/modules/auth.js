@@ -199,7 +199,9 @@ function getDefaultRolePermissions(role) {
     return ['all'];
   } else if (r.indexOf('supervisor') >= 0) {
     return [
-      'view_emp', 'view_attendance', 'approve_attendance', 'unlock_device'
+      'view_emp', 'view_attendance', 'approve_attendance', 'unlock_device',
+      'manage_time_logs', 'create_attendance_requests',
+      'view_incidents', 'edit_incidents'
     ];
   } else if (r.indexOf('payroll') >= 0 || r === 'hr') {
     return [
@@ -208,19 +210,24 @@ function getDefaultRolePermissions(role) {
       'view_payroll', 'calc_payroll', 'view_payslip',
       'view_history', 'print_history', 'export_csv',
       'view_analytics', 'view_documents', 'issue_salary_cert',
-      'export_bank_files', 'export_tax_sso', 'view_attendance', 'sync_ptn_time'
+      'export_bank_files', 'export_tax_sso', 'view_attendance', 'sync_ptn_time',
+      'manage_time_logs', 'create_attendance_requests',
+      'view_incidents', 'edit_incidents', 'approve_incidents'
     ];
   } else if (r.indexOf('attendance') >= 0) {
     return [
       'view_emp', 'view_inputs', 'edit_inputs', 'populate_inputs',
       'view_attendance', 'approve_attendance', 'unlock_device',
-      'sync_ptn_time', 'view_history', 'print_history'
+      'sync_ptn_time', 'view_history', 'print_history',
+      'manage_time_logs', 'create_attendance_requests',
+      'view_incidents', 'edit_incidents'
     ];
   } else if (r.indexOf('accounting') >= 0 || r.indexOf('finance') >= 0) {
     return [
       'view_dash', 'view_payroll', 'view_payslip',
       'view_history', 'print_history', 'export_csv',
-      'view_analytics', 'view_documents', 'export_bank_files', 'export_tax_sso'
+      'view_analytics', 'view_documents', 'export_bank_files', 'export_tax_sso',
+      'view_incidents'
     ];
   } else {
     // General User
@@ -237,7 +244,8 @@ function onRoleTemplateChanged() {
     'perm_view_attendance', 'perm_manage_time_logs', 'perm_create_attendance_requests', 'perm_approve_attendance', 'perm_unlock_device', 'perm_sync_ptn_time', 'perm_toggle_early_dismissal', 'perm_manage_attendance_settings',
     'perm_view_documents', 'perm_issue_salary_cert', 'perm_export_bank_files', 'perm_export_tax_sso',
     'perm_view_dash', 'perm_view_history', 'perm_print_history', 'perm_export_csv', 'perm_view_analytics',
-    'perm_manage_users', 'perm_company_settings', 'perm_backup_restore'
+    'perm_manage_users', 'perm_company_settings', 'perm_backup_restore',
+    'perm_view_incidents', 'perm_edit_incidents', 'perm_approve_incidents'
   ];
 
   if (role === 'Super Admin' || role === 'Admin / HR' || role === 'Admin') {
@@ -246,7 +254,7 @@ function onRoleTemplateChanged() {
       if (el) el.checked = true;
     });
   } else if (role === 'Supervisor') {
-    var supPerms = ['perm_view_emp', 'perm_view_attendance', 'perm_manage_time_logs', 'perm_create_attendance_requests', 'perm_approve_attendance', 'perm_unlock_device', 'perm_toggle_early_dismissal'];
+    var supPerms = ['perm_view_emp', 'perm_view_attendance', 'perm_manage_time_logs', 'perm_create_attendance_requests', 'perm_approve_attendance', 'perm_unlock_device', 'perm_toggle_early_dismissal', 'perm_view_incidents', 'perm_edit_incidents'];
     allPerms.forEach(function(p) {
       var el = document.getElementById(p);
       if (el) el.checked = (supPerms.indexOf(p) >= 0);
@@ -258,7 +266,8 @@ function onRoleTemplateChanged() {
       'perm_view_payroll', 'perm_calc_payroll', 'perm_view_payslip',
       'perm_view_attendance', 'perm_manage_time_logs', 'perm_create_attendance_requests', 'perm_sync_ptn_time',
       'perm_view_documents', 'perm_issue_salary_cert', 'perm_export_bank_files', 'perm_export_tax_sso',
-      'perm_view_dash', 'perm_view_history', 'perm_print_history', 'perm_export_csv', 'perm_view_analytics'
+      'perm_view_dash', 'perm_view_history', 'perm_print_history', 'perm_export_csv', 'perm_view_analytics',
+      'perm_view_incidents', 'perm_edit_incidents', 'perm_approve_incidents'
     ];
     allPerms.forEach(function(p) {
       var el = document.getElementById(p);
@@ -268,7 +277,8 @@ function onRoleTemplateChanged() {
     var attPerms = [
       'perm_view_emp', 'perm_view_inputs', 'perm_edit_inputs', 'perm_populate_inputs',
       'perm_view_attendance', 'perm_manage_time_logs', 'perm_create_attendance_requests', 'perm_approve_attendance', 'perm_unlock_device', 'perm_sync_ptn_time', 'perm_toggle_early_dismissal',
-      'perm_view_history', 'perm_print_history'
+      'perm_view_history', 'perm_print_history',
+      'perm_view_incidents', 'perm_edit_incidents'
     ];
     allPerms.forEach(function(p) {
       var el = document.getElementById(p);
@@ -278,7 +288,8 @@ function onRoleTemplateChanged() {
     var accPerms = [
       'perm_view_payroll', 'perm_view_payslip',
       'perm_view_documents', 'perm_export_bank_files', 'perm_export_tax_sso',
-      'perm_view_dash', 'perm_view_history', 'perm_print_history', 'perm_export_csv', 'perm_view_analytics'
+      'perm_view_dash', 'perm_view_history', 'perm_print_history', 'perm_export_csv', 'perm_view_analytics',
+      'perm_view_incidents'
     ];
     allPerms.forEach(function(p) {
       var el = document.getElementById(p);
@@ -305,6 +316,10 @@ function attachPermissionCheckboxListeners() {
       }
       if (input.id === 'perm_toggle_early_dismissal') {
         onToggleEarlyDismissalPermChange(input.checked);
+      }
+      if ((input.id === 'perm_edit_incidents' || input.id === 'perm_approve_incidents') && input.checked) {
+        var viewIncEl = document.getElementById('perm_view_incidents');
+        if (viewIncEl) viewIncEl.checked = true;
       }
     };
   });
@@ -446,7 +461,10 @@ function openEditUserModal(username) {
     'perm_view_analytics': ['view_analytics'],
     'perm_manage_users': ['manage_users'],
     'perm_company_settings': ['manage_company', 'company_settings'],
-    'perm_backup_restore': ['manage_backup', 'backup_restore']
+    'perm_backup_restore': ['manage_backup', 'backup_restore'],
+    'perm_view_incidents': ['view_incidents'],
+    'perm_edit_incidents': ['edit_incidents'],
+    'perm_approve_incidents': ['approve_incidents']
   };
 
   Object.keys(permMapping).forEach(function(pId) {
@@ -514,7 +532,10 @@ function saveUserForm(e) {
       { id: 'perm_view_analytics', key: 'view_analytics' },
       { id: 'perm_manage_users', key: 'manage_users' },
       { id: 'perm_company_settings', key: 'manage_company' },
-      { id: 'perm_backup_restore', key: 'manage_backup' }
+      { id: 'perm_backup_restore', key: 'manage_backup' },
+      { id: 'perm_view_incidents', key: 'view_incidents' },
+      { id: 'perm_edit_incidents', key: 'edit_incidents' },
+      { id: 'perm_approve_incidents', key: 'approve_incidents' }
     ];
     permElements.forEach(function(item) {
       var el = document.getElementById(item.id);

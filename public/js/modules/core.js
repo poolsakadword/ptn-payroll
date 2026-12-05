@@ -221,6 +221,7 @@ function applyRolePermissions() {
   var canIssueSalaryCert = hasPermission('issue_salary_cert') || isSuperAdmin() || hasPermission('all');
   var canExportBankFiles = hasPermission('export_bank_files') || isSuperAdmin() || hasPermission('all');
   var canExportTaxSso = hasPermission('export_tax_sso') || isSuperAdmin() || hasPermission('all');
+  var canViewIncidents = isSuperAdmin() || hasPermission('view_incidents') || hasPermission('edit_incidents') || hasPermission('approve_incidents');
 
   // 1. Navigation Tabs Visibility
   var navDash = document.getElementById('navBtn-dashboard');
@@ -448,6 +449,14 @@ function applyRolePermissions() {
   if (cardComp) cardComp.style.display = (hasPermission('manage_company') || isSuperAdmin()) ? 'block' : 'none';
   var cardBkp = document.getElementById('cardBackupHub');
   if (cardBkp) cardBkp.style.display = (hasPermission('manage_backup') || isSuperAdmin()) ? 'block' : 'none';
+
+  // 13. Incidents Ledger Entry Buttons & Modal Actions
+  document.querySelectorAll('.btn-incidents-ledger-entry').forEach(function(b) {
+    b.style.display = canViewIncidents ? 'inline-flex' : 'none';
+  });
+  if (typeof applyIncidentPermissionsUi === 'function') {
+    applyIncidentPermissionsUi();
+  }
 }
 
 /**

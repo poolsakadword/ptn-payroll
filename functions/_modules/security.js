@@ -42,7 +42,8 @@ export function getDefaultRolePermissions(role) {
   } else if (r.includes('supervisor')) {
     return [
       'view_emp', 'view_attendance', 'approve_attendance', 'unlock_device',
-      'manage_time_logs', 'create_attendance_requests'
+      'manage_time_logs', 'create_attendance_requests',
+      'view_incidents', 'edit_incidents'
     ];
   } else if (r.includes('payroll') || r === 'hr') {
     return [
@@ -52,20 +53,23 @@ export function getDefaultRolePermissions(role) {
       'view_history', 'print_history', 'export_csv',
       'view_analytics', 'view_documents', 'issue_salary_cert',
       'export_bank_files', 'export_tax_sso', 'view_attendance', 'sync_ptn_time',
-      'manage_time_logs', 'create_attendance_requests'
+      'manage_time_logs', 'create_attendance_requests',
+      'view_incidents', 'edit_incidents', 'approve_incidents'
     ];
   } else if (r.includes('attendance')) {
     return [
       'view_emp', 'view_inputs', 'edit_inputs', 'populate_inputs',
       'view_attendance', 'approve_attendance', 'unlock_device',
       'sync_ptn_time', 'view_history', 'print_history',
-      'manage_time_logs', 'create_attendance_requests'
+      'manage_time_logs', 'create_attendance_requests',
+      'view_incidents', 'edit_incidents'
     ];
   } else if (r.includes('accounting') || r.includes('finance')) {
     return [
       'view_dash', 'view_payroll', 'view_payslip',
       'view_history', 'print_history', 'export_csv',
-      'view_analytics', 'view_documents', 'export_bank_files', 'export_tax_sso'
+      'view_analytics', 'view_documents', 'export_bank_files', 'export_tax_sso',
+      'view_incidents'
     ];
   } else {
     // General User

@@ -85,10 +85,55 @@ function getThaiDefaultPeriodClient() {
   return months[d.getMonth()] + ' ' + (d.getFullYear() + 543);
 }
 
+function canViewIncidents() {
+  return (typeof isSuperAdmin === 'function' && isSuperAdmin()) ||
+         (typeof hasPermission === 'function' && (
+           hasPermission('view_incidents') || hasPermission('edit_incidents') || hasPermission('approve_incidents')
+         ));
+}
+
+function canEditIncidents() {
+  return (typeof isSuperAdmin === 'function' && isSuperAdmin()) ||
+         (typeof hasPermission === 'function' && (
+           hasPermission('edit_incidents') || hasPermission('approve_incidents')
+         ));
+}
+
+function canApproveIncidents() {
+  return (typeof isSuperAdmin === 'function' && isSuperAdmin()) ||
+         (typeof hasPermission === 'function' && hasPermission('approve_incidents'));
+}
+
+function canExportIncidentsCsv() {
+  return canViewIncidents() && (
+    (typeof isSuperAdmin === 'function' && isSuperAdmin()) ||
+    (typeof hasPermission === 'function' && hasPermission('export_csv'))
+  );
+}
+
+function applyIncidentPermissionsUi() {
+  var btnCreate = document.getElementById('btnOpenCreateIncident');
+  if (btnCreate) btnCreate.style.display = canEditIncidents() ? 'inline-flex' : 'none';
+  var btnExport = document.getElementById('btnExportIncidentsCsv');
+  if (btnExport) btnExport.style.display = canExportIncidentsCsv() ? 'inline-flex' : 'none';
+}
+window.applyIncidentPermissionsUi = applyIncidentPermissionsUi;
+
 // ==============================================================================
 // 1. OPEN INCIDENTS LEDGER MODAL & KPI OVERVIEW
 // ==============================================================================
 function openIncidentsLedgerModal() {
+  if (!canViewIncidents()) {
+    if (typeof Swal !== 'undefined') {
+      Swal.fire('สิทธิ์ไม่เพียงพอ', 'บัญชีของคุณไม่ได้รับสิทธิ์เข้าดูศูนย์จัดการค่าเสียหาย', 'warning');
+    } else if (typeof showToast === 'function') {
+      showToast('สิทธิ์ไม่เพียงพอในการเข้าดูศูนย์จัดการค่าเสียหาย', 'error');
+    }
+    return;
+  }
+
+  applyIncidentPermissionsUi();
+
   if (typeof openModal === 'function') {
     openModal('modalIncidentsLedger');
   } else {
@@ -522,20 +567,24 @@ function renderIncidentsTable(list) {
         '</td>' +
         '<td style="padding:10px 10px;vertical-align:middle;text-align:center">' +
           '<div style="display:inline-flex;flex-wrap:wrap;justify-content:center;gap:4px">' +
-            ((i.category === 'SALARY_ADVANCE' || i.category === 'STAFF_LOAN') ? (
+            (((i.category === 'SALARY_ADVANCE' || i.category === 'STAFF_LOAN') && canViewIncidents()) ? (
               '<button type="button" class="btn btn-xs" onclick="openIncidentDocument(' + i.id + ')" title="' + (i.category === 'SALARY_ADVANCE' ? 'พิมพ์ใบขอเบิกเงินล่วงหน้า (A4)' : 'พิมพ์สัญญากู้ยืมเงิน (A4)') + '" style="background:' + (i.category === 'SALARY_ADVANCE' ? '#ecfdf5;color:#059669;border:1px solid #a7f3d0' : '#eef2ff;color:#4f46e5;border:1px solid #c7d2fe') + ';font-weight:700">' +
                 '<i class="fa-solid fa-print"></i> ' + (i.category === 'SALARY_ADVANCE' ? 'ใบเบิก' : 'สัญญากู้') +
               '</button>'
             ) : '') +
-            '<button type="button" class="btn btn-xs ' + (i.status === 'PENDING' ? 'btn-primary' : 'btn-outline') + '" onclick="openReviewIncidentModal(' + i.id + ')" title="ตรวจสอบรายละเอียดและอนุมัติ">' +
-              '<i class="fa-solid fa-magnifying-glass"></i> ' + (i.status === 'PENDING' ? 'อนุมัติ' : 'ดูข้อมูล') +
+            '<button type="button" class="btn btn-xs ' + ((i.status === 'PENDING' && canApproveIncidents()) ? 'btn-primary' : 'btn-outline') + '" onclick="openReviewIncidentModal(' + i.id + ')" title="' + (canApproveIncidents() ? 'ตรวจสอบรายละเอียดและอนุมัติ' : 'ดูรายละเอียด') + '">' +
+              '<i class="fa-solid fa-magnifying-glass"></i> ' + ((i.status === 'PENDING' && canApproveIncidents()) ? 'อนุมัติ' : 'ดูข้อมูล') +
             '</button>' +
-            '<button type="button" class="btn btn-xs btn-slate" onclick="openCreateIncidentModal(' + i.id + ')" title="แก้ไขรายการ">' +
-              '<i class="fa-solid fa-pen-to-square"></i>' +
-            '</button>' +
-            '<button type="button" class="btn btn-xs btn-danger" onclick="deleteIncidentAction(' + i.id + ')" title="ลบรายการ">' +
-              '<i class="fa-solid fa-trash"></i>' +
-            '</button>' +
+            (((i.status === 'APPROVED') ? canApproveIncidents() : canEditIncidents()) ? (
+              '<button type="button" class="btn btn-xs btn-slate" onclick="openCreateIncidentModal(' + i.id + ')" title="แก้ไขรายการ">' +
+                '<i class="fa-solid fa-pen-to-square"></i>' +
+              '</button>'
+            ) : '') +
+            (canApproveIncidents() ? (
+              '<button type="button" class="btn btn-xs btn-danger" onclick="deleteIncidentAction(' + i.id + ')" title="ลบรายการ">' +
+                '<i class="fa-solid fa-trash"></i>' +
+              '</button>'
+            ) : '') +
           '</div>' +
         '</td>' +
       '</tr>'
@@ -544,6 +593,12 @@ function renderIncidentsTable(list) {
 }
 
 function exportIncidentsCsv() {
+  if (!canExportIncidentsCsv()) {
+    if (typeof Swal !== 'undefined') {
+      Swal.fire('สิทธิ์ไม่เพียงพอ', 'บัญชีของคุณไม่ได้รับสิทธิ์ส่งออกไฟล์ CSV', 'warning');
+    }
+    return;
+  }
   var filterRes = getFilteredIncidentsData(cachedIncidents);
   var rows = filterRes.finalList;
   if (!rows || rows.length === 0) {
@@ -830,6 +885,15 @@ window.clearAdminIncPhoto = clearAdminIncPhoto;
 
 function openCreateIncidentModal(existingId) {
   existingId = existingId || null;
+  var existing = existingId ? cachedIncidents.find(function(i) { return i.id === existingId; }) : null;
+  var needApprovePerm = Boolean(existing && existing.status === 'APPROVED');
+  if (needApprovePerm ? !canApproveIncidents() : !canEditIncidents()) {
+    if (typeof Swal !== 'undefined') {
+      Swal.fire('สิทธิ์ไม่เพียงพอ', needApprovePerm ? 'เฉพาะผู้มีสิทธิ์อนุมัติเท่านั้นที่แก้ไขรายการที่อนุมัติแล้วได้' : 'บัญชีของคุณไม่ได้รับสิทธิ์บันทึกหรือแก้ไขรายการค่าเสียหาย', 'warning');
+    }
+    return;
+  }
+
   activeCreatingIncidentId = existingId;
   adminIncClearPhotoFlag = false;
   var fileEl = document.getElementById('adminIncPhotoFileInput');
@@ -854,7 +918,6 @@ function openCreateIncidentModal(existingId) {
 
   // Populate staff checklist
   var involvedIds = new Set();
-  var existing = existingId ? cachedIncidents.find(function(i) { return i.id === existingId; }) : null;
   if (existing) {
     involvedIds = new Set((existing.schedules || []).map(function(s) { return String(s.emp_id); }));
     var hasResignedInvolved = (existing.schedules || []).some(function(s) {
@@ -1091,6 +1154,12 @@ function getThaiNextPeriodsList(startPeriodStr, count) {
 }
 
 function openReviewIncidentModal(id) {
+  if (!canViewIncidents()) {
+    if (typeof Swal !== 'undefined') {
+      Swal.fire('สิทธิ์ไม่เพียงพอ', 'บัญชีของคุณไม่ได้รับสิทธิ์ดูรายละเอียดค่าเสียหาย', 'warning');
+    }
+    return;
+  }
   activeReviewingIncidentId = id;
   var inc = cachedIncidents.find(function(i) { return i.id === id; });
   if (!inc) return;
@@ -1167,10 +1236,22 @@ function openReviewIncidentModal(id) {
 
   updateReviewSchedulePreview();
 
-  // Show/hide approve & reject buttons according to status
+  // Show/hide approve & reject buttons according to status & permissions
+  var canApp = canApproveIncidents();
+  var revCompEl = document.getElementById('revIncCompanyAbsorbed');
+  var revInstEl = document.getElementById('revIncInstallments');
+  var revStartEl = document.getElementById('revIncStartPeriod');
+  var lockPlanInputs = !canApp || inc.status === 'APPROVED';
+  if (revCompEl) revCompEl.disabled = lockPlanInputs;
+  if (revInstEl) revInstEl.disabled = lockPlanInputs;
+  if (revStartEl) revStartEl.disabled = lockPlanInputs;
+
   var btnApprove = document.getElementById('btnRevApprove');
   var btnReject = document.getElementById('btnRevReject');
-  if (inc.status === 'APPROVED') {
+  if (!canApp) {
+    if (btnApprove) btnApprove.style.display = 'none';
+    if (btnReject) btnReject.style.display = 'none';
+  } else if (inc.status === 'APPROVED') {
     if (btnApprove) btnApprove.style.display = 'none';
     if (btnReject) btnReject.style.display = 'inline-block';
   } else if (inc.status === 'REJECTED') {
@@ -1299,6 +1380,10 @@ function updateReviewSchedulePreview() {
 
 async function approveIncidentAction() {
   if (!activeReviewingIncidentId) return;
+  if (!canApproveIncidents()) {
+    Swal.fire('สิทธิ์ไม่เพียงพอ', 'บัญชีของคุณไม่ได้รับสิทธิ์อนุมัติรายการหักเงิน', 'warning');
+    return;
+  }
 
   var inc = cachedIncidents.find(function(i) { return i.id === activeReviewingIncidentId; });
   var companyAbsorbed = Math.max(0, parseFloat(document.getElementById('revIncCompanyAbsorbed')?.value) || 0);
@@ -1352,6 +1437,10 @@ async function approveIncidentAction() {
 
 async function rejectIncidentAction() {
   if (!activeReviewingIncidentId) return;
+  if (!canApproveIncidents()) {
+    Swal.fire('สิทธิ์ไม่เพียงพอ', 'บัญชีของคุณไม่ได้รับสิทธิ์ปฏิเสธรายการหักเงิน', 'warning');
+    return;
+  }
 
   var confirmRes = await Swal.fire({
     title: 'ยืนยันปฏิเสธ / ยกเลิกรายการนี้?',
@@ -1386,6 +1475,10 @@ async function rejectIncidentAction() {
 }
 
 async function deleteIncidentAction(id) {
+  if (!canApproveIncidents()) {
+    Swal.fire('สิทธิ์ไม่เพียงพอ', 'บัญชีของคุณไม่ได้รับสิทธิ์ลบรายการความเสียหาย', 'warning');
+    return;
+  }
   var confirmRes = await Swal.fire({
     title: 'ยืนยันลบรายการความเสียหายนี้?',
     text: 'ข้อมูลเหตุการณ์และตารางการหักเงินทั้งหมดจะถูกลบถาวร',

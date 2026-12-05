@@ -8,9 +8,23 @@ import { getDefaultPeriod, getNextPeriodStr, normalizeDateToIso } from './date-u
 import { calculateAndSavePayroll } from './payroll.js';
 import { sendPushToEmployee } from './notifications.js';
 
+async function hasAnyIncidentPermission(db, callerUser, permKeys) {
+  if (!callerUser) return false;
+  if (String(callerUser).trim().toLowerCase() === 'admin') return true;
+  if (await isUserSuperAdmin(db, callerUser)) return true;
+  for (const key of permKeys) {
+    if (await userHasPermission(db, callerUser, key)) return true;
+  }
+  return false;
+}
+
 export const incidentHandlers = {
   getIncidents: async (db, params) => {
     const callerUser = params.currentUsername || params.username || '';
+    const allowed = await hasAnyIncidentPermission(db, callerUser, ['view_incidents', 'edit_incidents', 'approve_incidents']);
+    if (!allowed) {
+      return { success: false, message: 'สิทธิ์ไม่เพียงพอในการดูศูนย์จัดการค่าเสียหาย' };
+    }
     const statusFilter = params.status || 'ALL';
     const branchFilter = params.branchId || 'ALL';
 
@@ -157,12 +171,11 @@ export const incidentHandlers = {
 
   saveIncident: async (db, params) => {
     const callerUser = params.currentUsername || params.username || 'Admin';
-    const isSuper = (await isUserSuperAdmin(db, callerUser));
-    const canManage = (await userHasPermission(db, callerUser, 'manage_payroll'));
-    const isSupervisor = (await userHasPermission(db, callerUser, 'manage_attendance')) || (await userHasPermission(db, callerUser, 'view_attendance'));
-    if (!isSuper && !canManage && !isSupervisor && callerUser !== 'admin') {
+    const canSave = await hasAnyIncidentPermission(db, callerUser, ['edit_incidents', 'approve_incidents']);
+    if (!canSave) {
       return { success: false, message: 'สิทธิ์ไม่เพียงพอในการบันทึกเหตุการณ์ความเสียหาย' };
     }
+    const canApprove = await hasAnyIncidentPermission(db, callerUser, ['approve_incidents']);
 
     const incId = params.id ? Number(params.id) : null;
     const incidentDate = normalizeDateToIso(params.incidentDate) || new Date().toISOString().substring(0, 10);
@@ -187,6 +200,9 @@ export const incidentHandlers = {
       }
 
       if (existingInc.status === 'APPROVED') {
+        if (!canApprove) {
+          return { success: false, message: 'สิทธิ์ไม่เพียงพอ: เฉพาะผู้มีสิทธิ์อนุมัติเท่านั้นที่แก้ไขรายการที่อนุมัติแล้วได้' };
+        }
         const nextPhotoExpr = clearPhoto ? "''" : 'COALESCE(?, evidence_photo_url)';
         const bindArgs = clearPhoto
           ? [incidentDate, branchId, category, title, description, incId]
@@ -242,7 +258,7 @@ export const incidentHandlers = {
     const installments = Math.max(1, parseInt(params.installments || 1, 10));
     let startPeriod = params.startPeriod || getDefaultPeriod();
 
-    const isAutoApprove = (isSuper || canManage) && (params.autoApprove === true || params.status === 'APPROVED');
+    const isAutoApprove = canApprove && (params.autoApprove === true || params.status === 'APPROVED');
     const status = isAutoApprove ? 'APPROVED' : (params.status || 'PENDING');
 
     let savedIncidentId = incId;
@@ -339,9 +355,8 @@ export const incidentHandlers = {
 
   approveIncident: async (db, params) => {
     const callerUser = params.currentUsername || params.username || 'Admin';
-    const isSuper = (await isUserSuperAdmin(db, callerUser));
-    const canManage = (await userHasPermission(db, callerUser, 'manage_payroll'));
-    if (!isSuper && !canManage && callerUser !== 'admin') {
+    const canApprove = await hasAnyIncidentPermission(db, callerUser, ['approve_incidents']);
+    if (!canApprove) {
       return { success: false, message: 'สิทธิ์ไม่เพียงพอ: บัญชีของคุณไม่ได้รับสิทธิ์อนุมัติการหักเงิน' };
     }
 
@@ -431,10 +446,9 @@ export const incidentHandlers = {
 
   rejectIncident: async (db, params) => {
     const callerUser = params.currentUsername || params.username || 'Admin';
-    const isSuper = (await isUserSuperAdmin(db, callerUser));
-    const canManage = (await userHasPermission(db, callerUser, 'manage_payroll'));
-    if (!isSuper && !canManage && callerUser !== 'admin') {
-      return { success: false, message: 'สิทธิ์ไม่เพียงพอ' };
+    const canApprove = await hasAnyIncidentPermission(db, callerUser, ['approve_incidents']);
+    if (!canApprove) {
+      return { success: false, message: 'สิทธิ์ไม่เพียงพอในการปฏิเสธรายการ' };
     }
 
     const incId = Number(params.id);
@@ -447,10 +461,9 @@ export const incidentHandlers = {
 
   deleteIncident: async (db, params) => {
     const callerUser = params.currentUsername || params.username || 'Admin';
-    const isSuper = (await isUserSuperAdmin(db, callerUser));
-    const canManage = (await userHasPermission(db, callerUser, 'manage_payroll'));
-    if (!isSuper && !canManage && callerUser !== 'admin') {
-      return { success: false, message: 'สิทธิ์ไม่เพียงพอ' };
+    const canDelete = await hasAnyIncidentPermission(db, callerUser, ['approve_incidents']);
+    if (!canDelete) {
+      return { success: false, message: 'สิทธิ์ไม่เพียงพอในการลบรายการความเสียหาย' };
     }
 
     const incId = Number(params.id);
@@ -462,6 +475,13 @@ export const incidentHandlers = {
   },
 
   getIncidentPhoto: async (db, params) => {
+    const callerUser = params.currentUsername || params.username || '';
+    const allowed = await hasAnyIncidentPermission(db, callerUser, [
+      'view_incidents', 'edit_incidents', 'approve_incidents', 'view_payroll', 'view_payslip', 'view_inputs'
+    ]);
+    if (!allowed) {
+      return { success: false, message: 'สิทธิ์ไม่เพียงพอในการดูรูปภาพหลักฐาน' };
+    }
     const id = Number(params.id);
     if (!id) return { success: false, message: 'ไม่พบรหัสรายการ' };
     const row = await db.prepare('SELECT id, evidence_photo_url FROM incident_deductions WHERE id = ?').bind(id).first();
@@ -473,6 +493,13 @@ export const incidentHandlers = {
   },
 
   getEmployeeIncidentBreakdown: async (db, params) => {
+    const callerUser = params.currentUsername || params.username || '';
+    const allowed = await hasAnyIncidentPermission(db, callerUser, [
+      'view_incidents', 'edit_incidents', 'approve_incidents', 'view_payroll', 'view_payslip', 'view_inputs'
+    ]);
+    if (!allowed) {
+      return { success: false, message: 'สิทธิ์ไม่เพียงพอในการดูรายละเอียดรายการหักเงิน' };
+    }
     const empId = params.empId ? String(params.empId).trim() : '';
     const period = params.period ? String(params.period).trim() : getDefaultPeriod();
     if (!empId) return { success: false, message: 'ระบุ empId' };

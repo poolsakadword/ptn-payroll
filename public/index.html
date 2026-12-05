@@ -328,6 +328,9 @@
               <button type="button" class="btn btn-slate" style="background:#7c3aed;color:#ffffff;border-color:#7c3aed;font-weight:700" onclick="broadcastPayslipPushNotification()" title="ส่งแจ้งเตือน Web Push เข้าเครื่องพนักงานทุกคน: เงินเดือนงวดนี้ออกแล้ว เช็กสลิปออนไลน์ได้ทันที">
                 <i class="fa-solid fa-bullhorn"></i> แจ้งเตือนสลิป (Web Push)
               </button>
+              <button type="button" class="btn btn-warning btn-incidents-ledger-entry" onclick="openIncidentsLedgerModal()" style="font-weight:700" title="ศูนย์จัดการค่าเสียหาย &amp; หักเงินระหว่างงวด">
+                <i class="fa-solid fa-receipt"></i> ค่าเสียหาย &amp; หักเงิน
+              </button>
             </div>
           </div>
           <!-- MID-PERIOD EARNED WAGE PREVIEW BANNER -->
@@ -468,7 +471,7 @@
               <button type="button" id="btnImportAttendance" class="btn btn-slate" style="background:#059669;color:#ffffff;border-color:#059669;font-weight:700" onclick="openImportAttendanceModal()" title="นำเข้าข้อมูลวันขาด ลากิจ ลาป่วย และ OT จากไฟล์ Excel หรือ CSV">
                 <i class="fa-solid fa-file-import"></i> นำเข้าเวลาจาก Excel/CSV
               </button>
-              <button type="button" class="btn btn-warning" onclick="openIncidentsLedgerModal()" style="font-weight:700" title="ศูนย์จัดการค่าเสียหาย & หักเงินระหว่างงวด">
+              <button type="button" id="btnOpenIncidentsLedger" class="btn btn-warning btn-incidents-ledger-entry" onclick="openIncidentsLedgerModal()" style="font-weight:700" title="ศูนย์จัดการค่าเสียหาย &amp; หักเงินระหว่างงวด">
                 <i class="fa-solid fa-receipt"></i> ค่าเสียหาย &amp; หักเงิน
               </button>
               <button type="button" class="btn btn-slate" onclick="exportToCSV('input')">
@@ -662,6 +665,9 @@
               </button>
               <button type="button" class="btn" style="background:#0d9488;color:#fff;font-weight:700;font-size:12px" onclick="openCompanyHolidaysModal()" title="จัดการวันหยุดบริษัท / วันหยุดนักขัตฤกษ์ประจำงวด">
                 <i class="fa-solid fa-calendar-day"></i> วันหยุดบริษัท
+              </button>
+              <button type="button" class="btn btn-warning btn-incidents-ledger-entry" onclick="openIncidentsLedgerModal()" style="font-weight:700;font-size:12px" title="ศูนย์จัดการค่าเสียหาย &amp; หักเงินระหว่างงวด">
+                <i class="fa-solid fa-receipt"></i> ค่าเสียหาย &amp; หักเงิน
               </button>
             </div>
           </div>
@@ -4799,12 +4805,22 @@
             </div>
 
             <!-- Group 7: System Admin -->
-            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px">
+            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:8px">
               <div style="font-size:11.5px;font-weight:700;color:#e11d48;margin-bottom:6px"><i class="fa-solid fa-sliders"></i> 7. ตั้งค่าระบบ &amp; ความปลอดภัย (System Administration)</div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;font-size:11.5px">
                 <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="perm_manage_users" checked> จัดการผู้ใช้งานระบบ</label>
                 <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="perm_company_settings" checked> แก้ไขข้อมูลบริษัท</label>
                 <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="perm_backup_restore" checked> สำรอง &amp; กู้คืนฐานข้อมูล (Backup)</label>
+              </div>
+            </div>
+
+            <!-- Group 8: Incidents & Damage Deductions -->
+            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px">
+              <div style="font-size:11.5px;font-weight:700;color:#b45309;margin-bottom:6px"><i class="fa-solid fa-receipt"></i> 8. ศูนย์จัดการค่าเสียหาย &amp; หักเงินระหว่างงวด (Incidents &amp; Deductions)</div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;font-size:11.5px">
+                <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="perm_view_incidents" checked> ดูรายการค่าเสียหาย &amp; รูปหลักฐาน</label>
+                <label style="display:flex;align-items:center;gap:6px;color:#2563eb;font-weight:600"><input type="checkbox" id="perm_edit_incidents" checked> บันทึกเหตุการณ์ใหม่ / แก้ไขรายการ</label>
+                <label style="display:flex;align-items:center;gap:6px;color:#dc2626;font-weight:600"><input type="checkbox" id="perm_approve_incidents" checked> อนุมัติ / ปฏิเสธ / ลบ &amp; แก้รายการอนุมัติแล้ว</label>
               </div>
             </div>
           </div>
@@ -7477,13 +7493,13 @@
           </div>
 
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-slate btn-sm" onclick="exportIncidentsCsv()" title="ส่งออกรายการที่แสดงอยู่เป็นไฟล์ CSV" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-weight:700">
+            <button type="button" id="btnExportIncidentsCsv" class="btn btn-slate btn-sm" onclick="exportIncidentsCsv()" title="ส่งออกรายการที่แสดงอยู่เป็นไฟล์ CSV" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-weight:700">
               <i class="fa-solid fa-file-csv"></i> Export CSV
             </button>
             <button type="button" class="btn btn-slate btn-sm" onclick="loadIncidents()" title="รีเฟรชข้อมูล">
               <i class="fa-solid fa-rotate-right"></i> รีเฟรช
             </button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="openCreateIncidentModal()" style="font-weight:700">
+            <button type="button" id="btnOpenCreateIncident" class="btn btn-primary btn-sm" onclick="openCreateIncidentModal()" style="font-weight:700">
               <i class="fa-solid fa-circle-plus"></i> บันทึกเหตุการณ์ใหม่
             </button>
           </div>
@@ -7842,17 +7858,17 @@
     <div class="ins-actions-footer" id="ifeFooter" style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#f8fafc;border-top:1px solid #e2e8f0"></div>
   </aside>
 
-  <script src="js/config.js?v=11.21"></script>
-  <script src="js/modules/core.js?v=11.21"></script>
-  <script src="js/modules/auth.js?v=11.21"></script>
-  <script src="js/modules/branches-holidays.js?v=11.21"></script>
-  <script src="js/modules/payroll.js?v=11.21"></script>
-  <script src="js/modules/employees.js?v=11.21"></script>
-  <script src="js/modules/attendance.js?v=11.21"></script>
-  <script src="js/modules/documents.js?v=11.21"></script>
-  <script src="js/modules/ai-backup.js?v=11.21"></script>
-  <script src="js/modules/notifications.js?v=11.21"></script>
-  <script src="js/modules/incidents.js?v=11.21"></script>
-  <script src="js/app.js?v=11.21"></script>
+  <script src="js/config.js?v=11.22"></script>
+  <script src="js/modules/core.js?v=11.22"></script>
+  <script src="js/modules/auth.js?v=11.22"></script>
+  <script src="js/modules/branches-holidays.js?v=11.22"></script>
+  <script src="js/modules/payroll.js?v=11.22"></script>
+  <script src="js/modules/employees.js?v=11.22"></script>
+  <script src="js/modules/attendance.js?v=11.22"></script>
+  <script src="js/modules/documents.js?v=11.22"></script>
+  <script src="js/modules/ai-backup.js?v=11.22"></script>
+  <script src="js/modules/notifications.js?v=11.22"></script>
+  <script src="js/modules/incidents.js?v=11.22"></script>
+  <script src="js/app.js?v=11.22"></script>
 </body>
 </html>
