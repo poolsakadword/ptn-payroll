@@ -7359,55 +7359,65 @@
           </div>
           <div>
             <div class="modal-title" style="color:#ffffff;font-size:16px;font-weight:800">ศูนย์จัดการค่าเสียหาย &amp; หักเงินระหว่างงวด (Incident &amp; Damage Deductions)</div>
-            <div style="font-size:12px;color:#cbd5e1">บันทึกรายงานเงินสดขาด สินค้าชำรุดเสียหาย สต็อกสูญหาย และอนุมัติการแบ่งผ่อนชำระหลายงวด</div>
+            <div style="font-size:12px;color:#cbd5e1">จัดการรายการเบิกเงินเดือนล่วงหน้า เงินกู้ยืมพนักงาน และค่าเสียหาย (เงินสดขาด/สินค้า/ทรัพย์สิน) พร้อมแบ่งงวดผ่อนชำระ</div>
           </div>
         </div>
         <button type="button" class="modal-close-btn" onclick="closeModal('modalIncidentsLedger')" style="color:#fff"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
       <!-- Body -->
-      <div style="padding:18px 22px;display:flex;flex-direction:column;gap:16px;background:#f8fafc;flex:1;overflow-y:auto">
+      <div style="padding:18px 22px;display:flex;flex-direction:column;gap:14px;background:#f8fafc;flex:1;overflow-y:auto">
         <!-- KPI Cards Deck -->
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px">
-          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05)">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:12px">
+          <div onclick="toggleIncidentPendingQuickFilter()" title="คลิกเพื่อกรอง/ยกเลิกกรองรายการรออนุมัติ" style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);cursor:pointer">
             <div>
               <div style="font-size:11px;font-weight:700;color:#d97706">รอตรวจสอบ / อนุมัติ</div>
               <div style="font-size:20px;font-weight:800;color:#b45309" id="incKpiPendingCount">0 รายการ</div>
+              <div style="font-size:10.5px;color:#059669;font-weight:600;margin-top:2px">อนุมัติแล้ว <strong id="incKpiApprovedCount">0 รายการ</strong></div>
             </div>
-            <div style="width:36px;height:36px;border-radius:10px;background:#fef3c7;color:#d97706;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-clock"></i></div>
+            <div style="width:38px;height:38px;border-radius:10px;background:#fef3c7;color:#d97706;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-clock"></i></div>
           </div>
 
           <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05)">
             <div>
-              <div style="font-size:11px;font-weight:700;color:#059669">อนุมัติหักเงินแล้ว</div>
-              <div style="font-size:20px;font-weight:800;color:#047857" id="incKpiApprovedCount">0 รายการ</div>
+              <div style="font-size:11px;font-weight:700;color:#dc2626">ยอดค่าเสียหายร้าน</div>
+              <div style="font-size:20px;font-weight:800;color:#b91c1c;font-family:monospace" id="incKpiShopDamageTotal">฿0.00</div>
+              <div style="font-size:10.5px;color:#475569;font-weight:600;margin-top:2px">บ.ช่วยรับผิดชอบ <strong id="incKpiTotalCompany" style="color:#1d4ed8">฿0.00</strong></div>
             </div>
-            <div style="width:36px;height:36px;border-radius:10px;background:#d1fae5;color:#059669;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-circle-check"></i></div>
+            <div style="width:38px;height:38px;border-radius:10px;background:#fee2e2;color:#dc2626;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-triangle-exclamation"></i></div>
           </div>
 
           <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05)">
             <div>
-              <div style="font-size:11px;font-weight:700;color:#dc2626">ยอดความเสียหายรวม</div>
-              <div style="font-size:20px;font-weight:800;color:#b91c1c;font-family:monospace" id="incKpiTotalDamage">฿0.00</div>
+              <div style="font-size:11px;font-weight:700;color:#4f46e5">เบิกล่วงหน้า &amp; กู้ยืม</div>
+              <div style="font-size:20px;font-weight:800;color:#3730a3;font-family:monospace" id="incKpiAdvanceLoanTotal">฿0.00</div>
+              <div style="font-size:10.5px;color:#475569;font-weight:600;margin-top:2px">เบิกล่วงหน้า <strong id="incKpiAdvanceSub" style="color:#059669">฿0</strong> • กู้ยืม <strong id="incKpiLoanSub" style="color:#4f46e5">฿0</strong></div>
             </div>
-            <div style="width:36px;height:36px;border-radius:10px;background:#fee2e2;color:#dc2626;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-triangle-exclamation"></i></div>
-          </div>
-
-          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05)">
-            <div>
-              <div style="font-size:11px;font-weight:700;color:#2563eb">บ. ร่วมรับผิดชอบ</div>
-              <div style="font-size:20px;font-weight:800;color:#1d4ed8;font-family:monospace" id="incKpiTotalCompany">฿0.00</div>
-            </div>
-            <div style="width:36px;height:36px;border-radius:10px;background:#dbeafe;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-hand-holding-heart"></i></div>
+            <div style="width:38px;height:38px;border-radius:10px;background:#eef2ff;color:#4f46e5;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-hand-holding-dollar"></i></div>
           </div>
 
           <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05)">
             <div>
               <div style="font-size:11px;font-weight:700;color:#b91c1c">สุทธิพนักงานรับผิดชอบ</div>
               <div style="font-size:20px;font-weight:800;color:#991b1b;font-family:monospace" id="incKpiTotalNetStaff">฿0.00</div>
+              <div style="font-size:10.5px;color:#64748b;font-weight:600;margin-top:2px" id="incKpiActiveItemCount">0 รายการ (ไม่รวมที่ปฏิเสธ)</div>
             </div>
-            <div style="width:36px;height:36px;border-radius:10px;background:#fecdd3;color:#e11d48;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-money-bill-transfer"></i></div>
+            <div style="width:38px;height:38px;border-radius:10px;background:#fecdd3;color:#e11d48;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-money-bill-transfer"></i></div>
           </div>
+
+          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05)">
+            <div>
+              <div style="font-size:11px;font-weight:700;color:#0284c7">ยอดค้างหักคงเหลือ</div>
+              <div style="font-size:20px;font-weight:800;color:#0369a1;font-family:monospace" id="incKpiRemainingTotal">฿0.00</div>
+              <div style="font-size:10.5px;color:#475569;font-weight:600;margin-top:2px">หักแล้ว <strong id="incKpiDeductedTotal" style="color:#059669">฿0.00</strong> (<span id="incKpiDeductedPct">0%</span>)</div>
+            </div>
+            <div style="width:38px;height:38px;border-radius:10px;background:#e0f2fe;color:#0284c7;display:flex;align-items:center;justify-content:center;font-size:16px"><i class="fa-solid fa-scale-balanced"></i></div>
+          </div>
+        </div>
+
+        <!-- 7-Category Interactive Summary Pills -->
+        <div id="incCategoryPillsBar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;padding:10px 14px;border-radius:12px;border:1px solid #e2e8f0">
+          <!-- Populated via JS -->
         </div>
 
         <!-- Filter & Toolbar -->
@@ -7453,13 +7463,23 @@
               </select>
             </div>
 
-            <div class="search-box" style="width:270px;min-width:220px">
+            <div style="display:flex;align-items:center;gap:6px">
+              <span style="font-size:12px;font-weight:700;color:#475569">งวดหักเงิน:</span>
+              <select id="incFilterPeriod" onchange="renderIncidentsTable(cachedIncidents)" style="font-size:12px;font-weight:600;padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc">
+                <option value="ALL">-- ทุกงวด --</option>
+              </select>
+            </div>
+
+            <div class="search-box" style="width:240px;min-width:200px">
               <i class="fa-solid fa-magnifying-glass"></i>
               <input type="text" id="incSearchInput" placeholder="ค้นหา (รหัส, เรื่อง, พนักงาน)..." oninput="renderIncidentsTable(cachedIncidents)" style="width:100%">
             </div>
           </div>
 
-          <div style="display:flex;align-items:center;gap:8px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-slate btn-sm" onclick="exportIncidentsCsv()" title="ส่งออกรายการที่แสดงอยู่เป็นไฟล์ CSV" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-weight:700">
+              <i class="fa-solid fa-file-csv"></i> Export CSV
+            </button>
             <button type="button" class="btn btn-slate btn-sm" onclick="loadIncidents()" title="รีเฟรชข้อมูล">
               <i class="fa-solid fa-rotate-right"></i> รีเฟรช
             </button>
@@ -7490,9 +7510,9 @@
       </div>
 
       <!-- Footer -->
-      <div style="padding:12px 22px;background:#fff;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between">
+      <div style="padding:12px 22px;background:#fff;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div style="font-size:11.5px;color:#64748b">
-          💡 รายการที่อนุมัติแล้วจะถูกนำไปคำนวณรวมในช่อง <strong>"หักอื่นๆ"</strong> ในสลิปเงินเดือนประจำงวดโดยอัตโนมัติ
+          💡 รายการที่อนุมัติแล้ว: หมวด <strong>เบิกเงินเดือนล่วงหน้า</strong> จะลงช่อง <strong>"หักเงินเบิกล่วงหน้า"</strong> ส่วน <strong>เงินกู้ยืม</strong> และ <strong>ค่าเสียหายต่างๆ</strong> จะลงช่อง <strong>"หักอื่นๆ"</strong> ในสลิปเงินเดือนประจำงวดโดยอัตโนมัติ
         </div>
         <button type="button" class="btn btn-slate btn-sm" onclick="closeModal('modalIncidentsLedger')">ปิดหน้าต่าง</button>
       </div>
@@ -7822,17 +7842,17 @@
     <div class="ins-actions-footer" id="ifeFooter" style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#f8fafc;border-top:1px solid #e2e8f0"></div>
   </aside>
 
-  <script src="js/config.js?v=11.20"></script>
-  <script src="js/modules/core.js?v=11.20"></script>
-  <script src="js/modules/auth.js?v=11.20"></script>
-  <script src="js/modules/branches-holidays.js?v=11.20"></script>
-  <script src="js/modules/payroll.js?v=11.20"></script>
-  <script src="js/modules/employees.js?v=11.20"></script>
-  <script src="js/modules/attendance.js?v=11.20"></script>
-  <script src="js/modules/documents.js?v=11.20"></script>
-  <script src="js/modules/ai-backup.js?v=11.20"></script>
-  <script src="js/modules/notifications.js?v=11.20"></script>
-  <script src="js/modules/incidents.js?v=11.20"></script>
-  <script src="js/app.js?v=11.20"></script>
+  <script src="js/config.js?v=11.21"></script>
+  <script src="js/modules/core.js?v=11.21"></script>
+  <script src="js/modules/auth.js?v=11.21"></script>
+  <script src="js/modules/branches-holidays.js?v=11.21"></script>
+  <script src="js/modules/payroll.js?v=11.21"></script>
+  <script src="js/modules/employees.js?v=11.21"></script>
+  <script src="js/modules/attendance.js?v=11.21"></script>
+  <script src="js/modules/documents.js?v=11.21"></script>
+  <script src="js/modules/ai-backup.js?v=11.21"></script>
+  <script src="js/modules/notifications.js?v=11.21"></script>
+  <script src="js/modules/incidents.js?v=11.21"></script>
+  <script src="js/app.js?v=11.21"></script>
 </body>
 </html>

@@ -109,79 +109,72 @@ function openIncidentsLedgerModal() {
   loadIncidents();
 }
 
-async function loadIncidents() {
-  var statusFilter = document.getElementById('incFilterStatus')?.value || 'ALL';
-  var branchFilter = document.getElementById('incFilterBranch')?.value || 'ALL';
-  var tbody = document.getElementById('incidentsTableBody');
+var INCIDENT_CATEGORY_ORDER = [
+  'SALARY_ADVANCE', 'STAFF_LOAN', 'CASH_SHORT', 'GOODS_DAMAGE', 'STOCK_LOSS', 'PROPERTY_DAMAGE', 'OTHER'
+];
 
-  if (tbody) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:#94a3b8"><i class="fa-solid fa-spinner fa-spin" style="font-size:22px;margin-bottom:8px;display:block"></i>กำลังโหลดรายการเหตุการณ์ความเสียหาย...</td></tr>';
+var INCIDENT_CATEGORY_META = {
+  SALARY_ADVANCE: { label: '💳 เบิกเงินเดือนล่วงหน้า', shortLabel: 'เบิกล่วงหน้า', color: '#059669', bg: '#ecfdf5', border: '#a7f3d0', group: 'ADVANCE_LOAN' },
+  STAFF_LOAN: { label: '🏦 เงินกู้ยืมพนักงาน', shortLabel: 'เงินกู้ยืม', color: '#4f46e5', bg: '#eef2ff', border: '#c7d2fe', group: 'ADVANCE_LOAN' },
+  CASH_SHORT: { label: '💵 เงินสดขาด', shortLabel: 'เงินสดขาด', color: '#dc2626', bg: '#fef2f2', border: '#fecaca', group: 'SHOP_DAMAGE' },
+  GOODS_DAMAGE: { label: '📦 สินค้าเสียหาย', shortLabel: 'สินค้าเสียหาย', color: '#d97706', bg: '#fffbeb', border: '#fde68a', group: 'SHOP_DAMAGE' },
+  STOCK_LOSS: { label: '🔍 สต็อกหาย', shortLabel: 'สต็อกหาย', color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe', group: 'SHOP_DAMAGE' },
+  PROPERTY_DAMAGE: { label: '🏢 ทรัพย์สินร้าน', shortLabel: 'ทรัพย์สินร้าน', color: '#0284c7', bg: '#f0f9ff', border: '#bae6fd', group: 'SHOP_DAMAGE' },
+  OTHER: { label: '📝 อื่นๆ', shortLabel: 'อื่นๆ', color: '#475569', bg: '#f8fafc', border: '#e2e8f0', group: 'SHOP_DAMAGE' }
+};
+
+function getIncidentPeriodSortNum(periodStr) {
+  if (typeof getPeriodSortKey === 'function') return getPeriodSortKey(periodStr);
+  var months = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+  var s = String(periodStr || '');
+  var mIdx = 0;
+  for (var i = 0; i < months.length; i++) {
+    if (s.indexOf(months[i]) !== -1) { mIdx = i + 1; break; }
   }
-
-  try {
-    var data = await callApi('getIncidents', {
-      status: statusFilter,
-      branchId: branchFilter
-    });
-
-    if (data && data.success && Array.isArray(data.incidents)) {
-      cachedIncidents = data.incidents;
-      renderIncidentsTable(cachedIncidents);
-      updateIncidentKpiCards(cachedIncidents);
-    } else {
-      cachedIncidents = [];
-      if (tbody) tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:#ef4444">ไม่สามารถโหลดข้อมูลได้: ' + ((data && data.message) || 'เกิดข้อผิดพลาด') + '</td></tr>';
-    }
-  } catch (err) {
-    console.error('loadIncidents error:', err);
-    if (tbody) tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:#ef4444">เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์: ' + (err.message || '') + '</td></tr>';
-  }
+  var yMatch = s.match(/\d{4}/);
+  var year = yMatch ? parseInt(yMatch[0], 10) : 0;
+  return year * 100 + mIdx;
 }
 
-function updateIncidentKpiCards(list) {
-  var pendingCount = 0;
-  var approvedCount = 0;
-  var totalDamage = 0;
-  var totalCompany = 0;
-  var totalNetStaff = 0;
-
-  list.forEach(function(i) {
-    if (i.status === 'PENDING') pendingCount++;
-    if (i.status === 'APPROVED') approvedCount++;
-    totalDamage += Number(i.total_incident_amount) || 0;
-    totalCompany += Number(i.company_absorbed_amount) || 0;
-    totalNetStaff += Number(i.net_employee_amount) || 0;
+function populateIncidentPeriodFilter(list) {
+  var sel = document.getElementById('incFilterPeriod');
+  if (!sel) return;
+  var prevVal = sel.value || 'ALL';
+  var periodSet = new Set();
+  if (State && State.period) periodSet.add(String(State.period));
+  (Array.isArray(list) ? list : []).forEach(function(inc) {
+    (inc.schedules || []).forEach(function(s) {
+      if (s.target_period) periodSet.add(String(s.target_period));
+    });
   });
 
-  var pEl = document.getElementById('incKpiPendingCount');
-  if (pEl) pEl.textContent = pendingCount + ' รายการ';
+  var sortedPeriods = Array.from(periodSet).sort(function(a, b) {
+    return getIncidentPeriodSortNum(b) - getIncidentPeriodSortNum(a);
+  });
 
-  var aEl = document.getElementById('incKpiApprovedCount');
-  if (aEl) aEl.textContent = approvedCount + ' รายการ';
+  sel.innerHTML = '<option value="ALL">-- ทุกงวด --</option>' + sortedPeriods.map(function(p) {
+    return '<option value="' + esc(p) + '">' + esc(p) + '</option>';
+  }).join('');
 
-  var dEl = document.getElementById('incKpiTotalDamage');
-  if (dEl) dEl.textContent = '฿' + totalDamage.toLocaleString('th-TH', { minimumFractionDigits: 2 });
-
-  var cEl = document.getElementById('incKpiTotalCompany');
-  if (cEl) cEl.textContent = '฿' + totalCompany.toLocaleString('th-TH', { minimumFractionDigits: 2 });
-
-  var sEl = document.getElementById('incKpiTotalNetStaff');
-  if (sEl) sEl.textContent = '฿' + totalNetStaff.toLocaleString('th-TH', { minimumFractionDigits: 2 });
+  sel.value = (prevVal !== 'ALL' && periodSet.has(prevVal)) ? prevVal : 'ALL';
 }
 
-function renderIncidentsTable(list) {
-  var tbody = document.getElementById('incidentsTableBody');
-  if (!tbody) return;
-
+function getFilteredIncidentsData(list) {
+  var rows = Array.isArray(list) ? list : [];
   var searchQ = (document.getElementById('incSearchInput')?.value || '').trim().toLowerCase();
-  var catFilter = (document.getElementById('incFilterCategory')?.value || 'ALL');
-  var progressFilter = (document.getElementById('incFilterDeductProgress')?.value || 'ALL');
-  var filtered = list.filter(function(i) {
-    if (catFilter && catFilter !== 'ALL' && i.category !== catFilter) return false;
+  var catFilter = document.getElementById('incFilterCategory')?.value || 'ALL';
+  var progressFilter = document.getElementById('incFilterDeductProgress')?.value || 'ALL';
+  var periodFilter = document.getElementById('incFilterPeriod')?.value || 'ALL';
+
+  var baseList = rows.filter(function(i) {
     if (progressFilter === 'COMPLETED') {
       if (i.deductionProgressStatus !== 'COMPLETED') return false;
     } else if (progressFilter === 'IN_PROGRESS') {
       if (i.deductionProgressStatus !== 'IN_PROGRESS' && i.deductionProgressStatus !== 'NOT_STARTED') return false;
+    }
+    if (periodFilter && periodFilter !== 'ALL') {
+      var hasPeriod = Array.isArray(i.schedules) && i.schedules.some(function(s) { return s.target_period === periodFilter; });
+      if (!hasPeriod) return false;
     }
     if (!searchQ) return true;
     return (
@@ -193,20 +186,198 @@ function renderIncidentsTable(list) {
     );
   });
 
+  var finalList = baseList.filter(function(i) {
+    if (catFilter && catFilter !== 'ALL' && i.category !== catFilter) return false;
+    return true;
+  });
+
+  return { baseList: baseList, finalList: finalList, catFilter: catFilter, periodFilter: periodFilter };
+}
+
+function selectIncidentCategoryPill(catKey) {
+  var catSelect = document.getElementById('incFilterCategory');
+  if (catSelect) {
+    var cur = catSelect.value || 'ALL';
+    catSelect.value = (catKey !== 'ALL' && cur === catKey) ? 'ALL' : catKey;
+  }
+  renderIncidentsTable(cachedIncidents);
+}
+window.selectIncidentCategoryPill = selectIncidentCategoryPill;
+
+function toggleIncidentPendingQuickFilter() {
+  var statusEl = document.getElementById('incFilterStatus');
+  if (!statusEl) return;
+  statusEl.value = (statusEl.value === 'PENDING') ? 'ALL' : 'PENDING';
+  loadIncidents();
+}
+window.toggleIncidentPendingQuickFilter = toggleIncidentPendingQuickFilter;
+
+function renderIncidentCategoryPills(baseList, activeCat) {
+  var bar = document.getElementById('incCategoryPillsBar');
+  if (!bar) return;
+
+  var stats = {};
+  INCIDENT_CATEGORY_ORDER.forEach(function(k) { stats[k] = { count: 0, net: 0 }; });
+  var totalCount = 0;
+  var totalNet = 0;
+
+  (Array.isArray(baseList) ? baseList : []).forEach(function(i) {
+    totalCount++;
+    var isRejected = i.status === 'REJECTED';
+    var net = isRejected ? 0 : (Number(i.net_employee_amount) || 0);
+    totalNet += net;
+    if (!stats[i.category]) stats[i.category] = { count: 0, net: 0 };
+    stats[i.category].count++;
+    stats[i.category].net += net;
+  });
+
+  var isAllActive = !activeCat || activeCat === 'ALL';
+  var allStyle = isAllActive
+    ? 'background:#0f172a;color:#fff;border:1px solid #0f172a;box-shadow:0 1px 3px rgba(15,23,42,0.2)'
+    : 'background:#f8fafc;color:#334155;border:1px solid #cbd5e1';
+
+  var pillsHtml =
+    '<button type="button" onclick="selectIncidentCategoryPill(\'ALL\')" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:700;cursor:pointer;transition:all 0.15s;' + allStyle + '">' +
+      '<span>ทั้งหมด (' + totalCount + ')</span>' +
+      '<span style="font-family:monospace;opacity:0.9">฿' + totalNet.toLocaleString('th-TH', { maximumFractionDigits: 0 }) + '</span>' +
+    '</button>';
+
+  pillsHtml += INCIDENT_CATEGORY_ORDER.map(function(catKey) {
+    var meta = INCIDENT_CATEGORY_META[catKey];
+    var st = stats[catKey] || { count: 0, net: 0 };
+    var isActive = activeCat === catKey;
+    var btnStyle = isActive
+      ? ('background:' + meta.color + ';color:#fff;border:1px solid ' + meta.color + ';box-shadow:0 2px 5px rgba(0,0,0,0.12)')
+      : (st.count > 0
+          ? ('background:' + meta.bg + ';color:' + meta.color + ';border:1px solid ' + meta.border)
+          : 'background:#f8fafc;color:#94a3b8;border:1px solid #e2e8f0');
+
+    return (
+      '<button type="button" onclick="selectIncidentCategoryPill(\'' + catKey + '\')" style="display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:700;cursor:pointer;transition:all 0.15s;' + btnStyle + '">' +
+        '<span>' + meta.shortLabel + ' (' + st.count + ')</span>' +
+        (st.count > 0 ? '<span style="font-family:monospace;font-size:11px;opacity:' + (isActive ? '0.95' : '0.85') + '">฿' + st.net.toLocaleString('th-TH', { maximumFractionDigits: 0 }) + '</span>' : '') +
+      '</button>'
+    );
+  }).join('');
+
+  bar.innerHTML = pillsHtml;
+}
+
+async function loadIncidents() {
+  var statusFilter = document.getElementById('incFilterStatus')?.value || 'ALL';
+  var branchFilter = document.getElementById('incFilterBranch')?.value || 'ALL';
+  var tbody = document.getElementById('incidentsTableBody');
+
+  if (tbody) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#94a3b8"><i class="fa-solid fa-spinner fa-spin" style="font-size:22px;margin-bottom:8px;display:block"></i>กำลังโหลดรายการเหตุการณ์ความเสียหาย...</td></tr>';
+  }
+
+  try {
+    var data = await callApi('getIncidents', {
+      status: statusFilter,
+      branchId: branchFilter
+    });
+
+    if (data && data.success && Array.isArray(data.incidents)) {
+      cachedIncidents = data.incidents;
+      populateIncidentPeriodFilter(cachedIncidents);
+      renderIncidentsTable(cachedIncidents);
+    } else {
+      cachedIncidents = [];
+      populateIncidentPeriodFilter([]);
+      renderIncidentsTable([]);
+      if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#ef4444">ไม่สามารถโหลดข้อมูลได้: ' + ((data && data.message) || 'เกิดข้อผิดพลาด') + '</td></tr>';
+    }
+  } catch (err) {
+    console.error('loadIncidents error:', err);
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#ef4444">เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์: ' + (err.message || '') + '</td></tr>';
+  }
+}
+
+function updateIncidentKpiCards(list) {
+  var pendingCount = 0;
+  var approvedCount = 0;
+  var activeItemCount = 0;
+  var shopDamageTotal = 0;
+  var totalCompany = 0;
+  var advanceTotal = 0;
+  var loanTotal = 0;
+  var totalNetStaff = 0;
+  var deductedTotal = 0;
+  var remainingTotal = 0;
+  var scheduledTotal = 0;
+
+  (Array.isArray(list) ? list : []).forEach(function(i) {
+    if (i.status === 'PENDING') pendingCount++;
+    if (i.status === 'APPROVED') approvedCount++;
+    if (i.status === 'REJECTED') return;
+
+    activeItemCount++;
+    var totalAmt = Number(i.total_incident_amount) || 0;
+    var compAmt = Number(i.company_absorbed_amount) || 0;
+    var netAmt = Number(i.net_employee_amount) || 0;
+    var meta = INCIDENT_CATEGORY_META[i.category];
+
+    totalCompany += compAmt;
+    totalNetStaff += netAmt;
+
+    if (i.category === 'SALARY_ADVANCE') {
+      advanceTotal += netAmt;
+    } else if (i.category === 'STAFF_LOAN') {
+      loanTotal += netAmt;
+    } else if (!meta || meta.group === 'SHOP_DAMAGE') {
+      shopDamageTotal += totalAmt;
+    }
+
+    if (i.status === 'APPROVED') {
+      var dedAmt = Number(i.deductedAmount) || 0;
+      var remAmt = Number(i.remainingAmount) || 0;
+      deductedTotal += dedAmt;
+      remainingTotal += remAmt;
+      scheduledTotal += (dedAmt + remAmt);
+    }
+  });
+
+  var advanceLoanTotal = advanceTotal + loanTotal;
+  var dedPct = scheduledTotal > 0 ? Math.round((deductedTotal / scheduledTotal) * 100) : 0;
+
+  var setText = function(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  var fmtBaht = function(n, maxFrac) {
+    return '฿' + n.toLocaleString('th-TH', typeof maxFrac === 'number' ? { maximumFractionDigits: maxFrac } : { minimumFractionDigits: 2 });
+  };
+
+  setText('incKpiPendingCount', pendingCount + ' รายการ');
+  setText('incKpiApprovedCount', approvedCount + ' รายการ');
+  setText('incKpiShopDamageTotal', fmtBaht(shopDamageTotal));
+  setText('incKpiTotalCompany', fmtBaht(totalCompany));
+  setText('incKpiAdvanceLoanTotal', fmtBaht(advanceLoanTotal));
+  setText('incKpiAdvanceSub', fmtBaht(advanceTotal, 0));
+  setText('incKpiLoanSub', fmtBaht(loanTotal, 0));
+  setText('incKpiTotalNetStaff', fmtBaht(totalNetStaff));
+  setText('incKpiActiveItemCount', activeItemCount + ' รายการ (ไม่รวมที่ปฏิเสธ)');
+  setText('incKpiRemainingTotal', fmtBaht(remainingTotal));
+  setText('incKpiDeductedTotal', fmtBaht(deductedTotal));
+  setText('incKpiDeductedPct', dedPct + '%');
+}
+
+function renderIncidentsTable(list) {
+  var tbody = document.getElementById('incidentsTableBody');
+  if (!tbody) return;
+
+  var filterRes = getFilteredIncidentsData(list);
+  var filtered = filterRes.finalList;
+  var periodFilter = filterRes.periodFilter;
+
+  renderIncidentCategoryPills(filterRes.baseList, filterRes.catFilter);
+  updateIncidentKpiCards(filtered);
+
   if (filtered.length === 0) {
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#94a3b8"><i class="fa-regular fa-folder-open" style="font-size:24px;display:block;margin-bottom:8px"></i>ไม่พบรายการตามเงื่อนไขที่เลือก</td></tr>';
     return;
   }
-
-  var catMap = {
-    SALARY_ADVANCE: { label: '💳 เบิกเงินเดือนล่วงหน้า', color: '#059669', bg: '#ecfdf5', border: '#a7f3d0' },
-    STAFF_LOAN: { label: '🏦 เงินกู้ยืมพนักงาน', color: '#4f46e5', bg: '#eef2ff', border: '#c7d2fe' },
-    CASH_SHORT: { label: '💵 เงินสดขาด', color: '#dc2626', bg: '#fef2f2', border: '#fecaca' },
-    GOODS_DAMAGE: { label: '📦 สินค้าเสียหาย', color: '#d97706', bg: '#fffbeb', border: '#fde68a' },
-    STOCK_LOSS: { label: '🔍 สต็อกหาย', color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe' },
-    PROPERTY_DAMAGE: { label: '🏢 ทรัพย์สินร้าน', color: '#0284c7', bg: '#f0f9ff', border: '#bae6fd' },
-    OTHER: { label: '📝 อื่นๆ', color: '#475569', bg: '#f8fafc', border: '#e2e8f0' }
-  };
 
   var statusMap = {
     PENDING: { label: 'รอตรวจสอบ/อนุมัติ', bg: '#fef3c7', color: '#92400e', icon: 'fa-clock' },
@@ -215,7 +386,7 @@ function renderIncidentsTable(list) {
   };
 
   tbody.innerHTML = filtered.map(function(i) {
-    var cat = catMap[i.category] || { label: i.category, color: '#475569', bg: '#f8fafc', border: '#e2e8f0' };
+    var cat = INCIDENT_CATEGORY_META[i.category] || { label: i.category, color: '#475569', bg: '#f8fafc', border: '#e2e8f0' };
     var st = statusMap[i.status] || { label: i.status, bg: '#f1f5f9', color: '#475569', icon: 'fa-circle' };
     var empCount = i.involvedEmpCount || 1;
     var netAmt = Number(i.net_employee_amount) || 0;
@@ -313,20 +484,26 @@ function renderIncidentsTable(list) {
     }
 
     var totalAmt = Number(i.total_incident_amount) || 0;
+    var periodSliceAmt = 0;
+    if (periodFilter && periodFilter !== 'ALL' && Array.isArray(i.schedules)) {
+      periodSliceAmt = i.schedules.reduce(function(sum, s) {
+        return sum + (s.target_period === periodFilter ? (Number(s.amount ?? s.deduction_amount) || 0) : 0);
+      }, 0);
+    }
     return (
       '<tr style="border-bottom:1px solid #e2e8f0;transition:background 0.2s">' +
         '<td style="padding:10px 12px;vertical-align:middle">' +
-          '<div style="font-family:monospace;font-weight:800;color:#0f172a;font-size:12px;white-space:nowrap">' + (i.incident_code || '#' + i.id) + '</div>' +
-          '<div style="font-size:11px;color:#64748b;margin-top:2px">' + i.incident_date + '</div>' +
-          '<div style="font-size:10.5px;color:#94a3b8">' + (i.branch_name || i.branch_id) + '</div>' +
+          '<div style="font-family:monospace;font-weight:800;color:#0f172a;font-size:12px;white-space:nowrap">' + esc(i.incident_code || '#' + i.id) + '</div>' +
+          '<div style="font-size:11px;color:#64748b;margin-top:2px">' + esc(i.incident_date) + '</div>' +
+          '<div style="font-size:10.5px;color:#94a3b8">' + esc(i.branch_name || i.branch_id) + '</div>' +
         '</td>' +
         '<td style="padding:10px 12px;vertical-align:middle">' +
           '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px">' +
             '<span style="font-size:10.5px;font-weight:700;color:' + cat.color + ';background:' + cat.bg + ';border:1px solid ' + cat.border + ';padding:1px 7px;border-radius:999px;white-space:nowrap">' + cat.label + '</span>' +
-            '<span style="font-weight:700;color:#0f172a;font-size:13px">' + i.title + '</span>' +
+            '<span style="font-weight:700;color:#0f172a;font-size:13px">' + esc(i.title) + '</span>' +
           '</div>' +
-          (i.description ? '<div style="font-size:11.5px;color:#64748b;margin-top:2px;line-height:1.4">' + i.description + '</div>' : '') +
-          (hasPhoto ? '<button type="button" onclick="openIncidentPhotoLightbox(\'inc_' + i.id + '\', \'' + (i.incident_code || '').replace(/'/g, '') + '\', ' + i.id + ')" style="background:#eff6ff;border:1px solid #bfdbfe;padding:2px 8px;border-radius:6px;cursor:pointer;font-size:11px;color:#0284c7;font-weight:700;display:inline-flex;align-items:center;gap:4px;margin-top:4px;white-space:nowrap"><i class="fa-solid fa-camera"></i> ดูรูปหลักฐาน</button>' : '') +
+          (i.description ? '<div style="font-size:11.5px;color:#64748b;margin-top:2px;line-height:1.4">' + esc(i.description) + '</div>' : '') +
+          (hasPhoto ? '<button type="button" onclick="openIncidentPhotoLightbox(\'inc_' + i.id + '\', \'' + esc((i.incident_code || '').replace(/'/g, '')) + '\', ' + i.id + ')" style="background:#eff6ff;border:1px solid #bfdbfe;padding:2px 8px;border-radius:6px;cursor:pointer;font-size:11px;color:#0284c7;font-weight:700;display:inline-flex;align-items:center;gap:4px;margin-top:4px;white-space:nowrap"><i class="fa-solid fa-camera"></i> ดูรูปหลักฐาน</button>' : '') +
         '</td>' +
         '<td style="padding:10px 12px;vertical-align:middle;text-align:right;white-space:nowrap">' +
           '<div style="font-family:monospace;font-weight:800;color:#dc2626;font-size:13px">฿' + netAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</div>' +
@@ -334,6 +511,7 @@ function renderIncidentsTable(list) {
             '<span style="font-weight:700;font-size:10.5px;color:#4338ca;background:#eef2ff;padding:1px 6px;border-radius:999px;border:1px solid #c7d2fe">' + instCount + ' งวด</span>' +
             (compAmt > 0 ? '<span style="font-size:10.5px;font-weight:700;color:#059669">บ.ช่วย ฿' + compAmt.toLocaleString('th-TH', { maximumFractionDigits: 0 }) + '</span>' : (totalAmt !== netAmt ? '<span style="font-size:10.5px;color:#64748b">รวม ฿' + totalAmt.toLocaleString('th-TH', { maximumFractionDigits: 0 }) + '</span>' : '')) +
           '</div>' +
+          (periodSliceAmt > 0 ? '<div style="font-size:10.5px;color:#1d4ed8;font-weight:700;margin-top:2px">งวดนี้ ฿' + periodSliceAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</div>' : '') +
         '</td>' +
         '<td style="padding:10px 12px;vertical-align:middle">' +
           '<div style="font-size:11px;color:#64748b;margin-bottom:4px">' + empCount + ' ท่าน • คนละ <strong style="color:#0f172a;font-family:monospace">฿' + perPerson.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</strong></div>' +
@@ -364,6 +542,69 @@ function renderIncidentsTable(list) {
     );
   }).join('');
 }
+
+function exportIncidentsCsv() {
+  var filterRes = getFilteredIncidentsData(cachedIncidents);
+  var rows = filterRes.finalList;
+  if (!rows || rows.length === 0) {
+    if (typeof Swal !== 'undefined') {
+      Swal.fire('ไม่มีข้อมูลสำหรับส่งออก', 'ไม่พบรายการตามเงื่อนไขที่เลือกในตาราง', 'info');
+    }
+    return;
+  }
+
+  var csvEscape = function(val) {
+    var s = String(val === null || val === undefined ? '' : val);
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+
+  var headers = [
+    'รหัสรายการ', 'วันที่เกิดเหตุ', 'สาขา', 'ประเภท', 'หัวข้อเรื่อง', 'รายละเอียด',
+    'ยอดความเสียหายรวม', 'บริษัทช่วยรับผิดชอบ', 'สุทธิพนักงานรับผิดชอบ',
+    'จำนวนงวด', 'พนักงานผู้รับผิดชอบ', 'สถานะ', 'หักแล้ว', 'ค้างหักคงเหลือ', 'งวดที่หัก'
+  ];
+
+  var lines = [headers.map(csvEscape).join(',')];
+  rows.forEach(function(i) {
+    var meta = INCIDENT_CATEGORY_META[i.category];
+    var catLabel = meta ? meta.shortLabel : (i.category || '');
+    var instCount = (i.schedules && i.schedules[0] && i.schedules[0].total_installments) || 1;
+    var periodSet = [];
+    (i.schedules || []).forEach(function(s) {
+      if (s.target_period && periodSet.indexOf(s.target_period) === -1) periodSet.push(s.target_period);
+    });
+    var statusLabel = i.status === 'APPROVED' ? 'อนุมัติแล้ว' : (i.status === 'REJECTED' ? 'ปฏิเสธ' : 'รออนุมัติ');
+    lines.push([
+      i.incident_code || '#' + i.id,
+      i.incident_date || '',
+      i.branch_name || i.branch_id || '',
+      catLabel,
+      i.title || '',
+      i.description || '',
+      (Number(i.total_incident_amount) || 0).toFixed(2),
+      (Number(i.company_absorbed_amount) || 0).toFixed(2),
+      (Number(i.net_employee_amount) || 0).toFixed(2),
+      instCount,
+      i.involvedEmployeesText || '',
+      statusLabel,
+      (Number(i.deductedAmount) || 0).toFixed(2),
+      (Number(i.remainingAmount) || 0).toFixed(2),
+      periodSet.join(' / ')
+    ].map(csvEscape).join(','));
+  });
+
+  var csvContent = '\uFEFF' + lines.join('\r\n');
+  var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = 'ptn_incidents_' + new Date().toISOString().substring(0, 10) + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+window.exportIncidentsCsv = exportIncidentsCsv;
 
 // ==============================================================================
 // 2. CREATE / EDIT INCIDENT MODAL (BY ADMIN / HR)
