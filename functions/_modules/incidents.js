@@ -170,10 +170,61 @@ export const incidentHandlers = {
     const category = params.category || 'OTHER';
     const title = String(params.title || '').trim();
     const description = String(params.description || '').trim();
-    const evidencePhotoUrl = params.evidencePhotoUrl || '';
+    const evidencePhotoUrl = String(params.evidencePhotoUrl || '').trim();
+    const clearPhoto = params.clearPhoto === true;
     const totalAmount = Math.max(0, Number(params.totalIncidentAmount !== undefined ? params.totalIncidentAmount : (params.amount || 0)));
     const companyAbsorbed = Math.max(0, Number(params.companyAbsorbedAmount || 0));
     const netEmployeeAmount = Math.max(0, totalAmount - companyAbsorbed);
+
+    if (!title) {
+      return { success: false, message: 'กรุณาระบุหัวข้อหรือสาเหตุของเหตุการณ์' };
+    }
+
+    if (incId) {
+      const existingInc = await db.prepare('SELECT * FROM incident_deductions WHERE id = ?').bind(incId).first();
+      if (!existingInc) {
+        return { success: false, message: 'ไม่พบรายการความเสียหายที่ต้องการแก้ไข' };
+      }
+
+      if (existingInc.status === 'APPROVED') {
+        const nextPhotoExpr = clearPhoto ? "''" : 'COALESCE(?, evidence_photo_url)';
+        const bindArgs = clearPhoto
+          ? [incidentDate, branchId, category, title, description, incId]
+          : [incidentDate, branchId, category, title, description, evidencePhotoUrl || null, incId];
+
+        await db.prepare(`
+          UPDATE incident_deductions
+          SET incident_date = ?, branch_id = ?, category = ?, title = ?, description = ?,
+              evidence_photo_url = ${nextPhotoExpr}
+          WHERE id = ?
+        `).bind(...bindArgs).run();
+
+        const oldWasAdv = String(existingInc.category || '').toUpperCase() === 'SALARY_ADVANCE';
+        const newIsAdv = String(category || '').toUpperCase() === 'SALARY_ADVANCE';
+        if (oldWasAdv !== newIsAdv) {
+          const schedPeriodsRes = await db.prepare(`
+            SELECT DISTINCT target_period FROM incident_deduction_schedules
+            WHERE incident_id = ? AND status = 'SCHEDULED'
+          `).bind(incId).all().catch(() => ({ results: [] }));
+          const closedRows = (await db.prepare("SELECT key, value FROM settings WHERE key LIKE 'Period_Status_%'").all().catch(() => ({ results: [] }))).results || [];
+          const closedSet = new Set(
+            closedRows.filter(r => String(r.value || '').startsWith('CLOSED')).map(r => String(r.key).slice('Period_Status_'.length))
+          );
+          for (const row of (schedPeriodsRes.results || [])) {
+            if (row.target_period && !closedSet.has(row.target_period)) {
+              await calculateAndSavePayroll(db, row.target_period).catch(() => {});
+            }
+          }
+        }
+
+        await logSystemActivity(db, callerUser, 'INCIDENT_UPDATE_APPROVED', `แก้ไขข้อมูล/รูปภาพรายการที่อนุมัติแล้ว [${existingInc.incident_code || incId}]: ${title}`);
+        return {
+          success: true,
+          incidentId: incId,
+          message: 'อัปเดตข้อมูลและรูปภาพหลักฐานเรียบร้อยแล้ว (คงสถานะอนุมัติและตารางงวดเดิม)'
+        };
+      }
+    }
 
     let involvedEmpIds = Array.isArray(params.involvedEmpIds) ? params.involvedEmpIds.filter(Boolean) : [];
     if (involvedEmpIds.length === 0 && params.empId) {
@@ -184,9 +235,6 @@ export const incidentHandlers = {
     }
     if (totalAmount <= 0) {
       return { success: false, message: 'กรุณาระบุจำนวนเงินความเสียหาย' };
-    }
-    if (!title) {
-      return { success: false, message: 'กรุณาระบุหัวข้อหรือสาเหตุของเหตุการณ์' };
     }
 
     const splitCount = involvedEmpIds.length;
@@ -199,18 +247,19 @@ export const incidentHandlers = {
 
     let savedIncidentId = incId;
     if (incId) {
+      const nextPhotoExpr = clearPhoto ? "''" : 'COALESCE(?, evidence_photo_url)';
+      const updateBinds = clearPhoto
+        ? [incidentDate, branchId, category, title, description, totalAmount, companyAbsorbed, netEmployeeAmount, splitCount, status, incId]
+        : [incidentDate, branchId, category, title, description, evidencePhotoUrl || null, totalAmount, companyAbsorbed, netEmployeeAmount, splitCount, status, incId];
+
       await db.prepare(`
         UPDATE incident_deductions
         SET incident_date = ?, branch_id = ?, category = ?, title = ?, description = ?,
-            evidence_photo_url = COALESCE(?, evidence_photo_url), total_incident_amount = ?,
+            evidence_photo_url = ${nextPhotoExpr}, total_incident_amount = ?,
             company_absorbed_amount = ?, net_employee_amount = ?, split_count = ?,
             status = ?
         WHERE id = ?
-      `).bind(
-        incidentDate, branchId, category, title, description,
-        evidencePhotoUrl || null, totalAmount, companyAbsorbed, netEmployeeAmount, splitCount,
-        status, incId
-      ).run();
+      `).bind(...updateBinds).run();
     } else {
       const ym = incidentDate.replace(/-/g, '').substring(0, 6);
       const codePrefix = category === 'SALARY_ADVANCE' ? 'ADV' : (category === 'STAFF_LOAN' ? 'LOAN' : 'INC');

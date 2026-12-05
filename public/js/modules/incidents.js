@@ -8,6 +8,8 @@ var activeReviewingIncidentId = null;
 var activeCreatingIncidentId = null;
 var incidentPhotoRegistry = {};
 var adminIncSelectedEmpIds = new Set();
+var adminIncIsApprovedLocked = false;
+var adminIncClearPhotoFlag = false;
 
 function renderIncidentPhotoSwalModal(photoUrl, titleText) {
   if (!photoUrl) return;
@@ -398,9 +400,11 @@ function syncAdminIncSelectedTags() {
     return (
       '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:11.5px;font-weight:700;' + pillStyle + '">' +
         '<span>[' + esc(empId) + '] ' + esc(empName + nick) + resTag + '</span>' +
-        '<button type="button" data-emp-id="' + esc(empId) + '" onclick="removeAdminIncSelectedEmp(this.getAttribute(\'data-emp-id\'))" title="นำออก" style="border:none;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:12px;line-height:1;opacity:0.75">' +
-          '<i class="fa-solid fa-xmark"></i>' +
-        '</button>' +
+        (adminIncIsApprovedLocked ? '' : (
+          '<button type="button" data-emp-id="' + esc(empId) + '" onclick="removeAdminIncSelectedEmp(this.getAttribute(\'data-emp-id\'))" title="นำออก" style="border:none;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:12px;line-height:1;opacity:0.75">' +
+            '<i class="fa-solid fa-xmark"></i>' +
+          '</button>'
+        )) +
       '</span>'
     );
   }).join('');
@@ -508,8 +512,8 @@ function renderAdminIncStaffChecklist(checkedIds) {
     var resBadge = isRes ? ' <span style="background:#fee2e2;color:#991b1b;font-size:10px;padding:1px 6px;border-radius:4px;font-weight:700;border:1px solid #fecaca;margin-left:2px">พ้นสภาพ</span>' : '';
     var isChecked = adminIncSelectedEmpIds.has(empIdStr);
     return (
-      '<label style="display:flex;align-items:center;gap:8px;padding:6px 10px;' + (isRes ? 'background:#fff1f2;' : 'background:#f8fafc;') + 'border:1px solid #e2e8f0;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600">' +
-        '<input type="checkbox" name="adminIncEmpCheckbox" value="' + esc(empIdStr) + '" onchange="toggleAdminIncEmp(this.value, this.checked)"' + (isChecked ? ' checked' : '') + ' style="width:16px;height:16px">' +
+      '<label style="display:flex;align-items:center;gap:8px;padding:6px 10px;' + (isRes ? 'background:#fff1f2;' : 'background:#f8fafc;') + 'border:1px solid #e2e8f0;border-radius:8px;cursor:' + (adminIncIsApprovedLocked ? 'not-allowed' : 'pointer') + ';font-size:12px;font-weight:600' + (adminIncIsApprovedLocked ? ';opacity:0.78' : '') + '">' +
+        '<input type="checkbox" name="adminIncEmpCheckbox" value="' + esc(empIdStr) + '" onchange="toggleAdminIncEmp(this.value, this.checked)"' + (isChecked ? ' checked' : '') + (adminIncIsApprovedLocked ? ' disabled' : '') + ' style="width:16px;height:16px">' +
         '<span>[' + esc(empIdStr) + '] ' + esc(empName + nick) + resBadge + ' - <span style="color:#64748b">' + esc(emp.department || '-') + '</span></span>' +
       '</label>'
     );
@@ -519,9 +523,77 @@ function renderAdminIncStaffChecklist(checkedIds) {
 }
 window.renderAdminIncStaffChecklist = renderAdminIncStaffChecklist;
 
+function setAdminIncApprovedLockState(isLocked) {
+  adminIncIsApprovedLocked = Boolean(isLocked);
+  var banner = document.getElementById('adminIncApprovedLockBanner');
+  if (banner) banner.style.display = adminIncIsApprovedLocked ? 'flex' : 'none';
+
+  ['adminIncTotalAmount', 'adminIncCompanyAbsorbed', 'adminIncStaffSearch'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.disabled = adminIncIsApprovedLocked;
+      el.style.background = adminIncIsApprovedLocked ? '#f1f5f9' : '#fff';
+    }
+  });
+  var showResEl = document.getElementById('adminIncShowResignedStaff');
+  if (showResEl) showResEl.disabled = adminIncIsApprovedLocked;
+  var clearSearchEl = document.getElementById('adminIncStaffSearchClear');
+  if (clearSearchEl) clearSearchEl.disabled = adminIncIsApprovedLocked;
+}
+
+function syncAdminIncPhotoPreview(url, isLoadingExisting) {
+  var wrap = document.getElementById('adminIncPhotoPreviewWrap');
+  var img = document.getElementById('adminIncPhotoPreviewImg');
+  var loadingNote = document.getElementById('adminIncPhotoLoadingNote');
+  if (!wrap || !img) return;
+
+  var cleanUrl = String(url || '').trim();
+  if (cleanUrl) {
+    img.src = cleanUrl;
+    img.style.display = 'block';
+    if (loadingNote) loadingNote.style.display = 'none';
+    wrap.style.display = 'flex';
+  } else if (isLoadingExisting && !adminIncClearPhotoFlag) {
+    img.src = '';
+    img.style.display = 'none';
+    if (loadingNote) loadingNote.style.display = 'block';
+    wrap.style.display = 'flex';
+  } else {
+    img.src = '';
+    img.style.display = 'none';
+    if (loadingNote) loadingNote.style.display = 'none';
+    wrap.style.display = 'none';
+  }
+}
+
+function onAdminIncPhotoUrlInput() {
+  var url = String(document.getElementById('adminIncPhotoUrl')?.value || '').trim();
+  if (url) {
+    adminIncClearPhotoFlag = false;
+    syncAdminIncPhotoPreview(url, false);
+  } else {
+    syncAdminIncPhotoPreview('', false);
+  }
+}
+window.onAdminIncPhotoUrlInput = onAdminIncPhotoUrlInput;
+
+function clearAdminIncPhoto() {
+  adminIncClearPhotoFlag = true;
+  var urlEl = document.getElementById('adminIncPhotoUrl');
+  if (urlEl) urlEl.value = '';
+  var fileEl = document.getElementById('adminIncPhotoFileInput');
+  if (fileEl) fileEl.value = '';
+  syncAdminIncPhotoPreview('', false);
+}
+window.clearAdminIncPhoto = clearAdminIncPhoto;
+
 function openCreateIncidentModal(existingId) {
   existingId = existingId || null;
   activeCreatingIncidentId = existingId;
+  adminIncClearPhotoFlag = false;
+  var fileEl = document.getElementById('adminIncPhotoFileInput');
+  if (fileEl) fileEl.value = '';
+
   var modal = document.getElementById('modalCreateIncident');
   var titleEl = document.getElementById('modalCreateIncidentTitle');
   if (titleEl) titleEl.textContent = existingId ? 'แก้ไขรายการความเสียหาย' : 'บันทึกเหตุการณ์ความเสียหายใหม่';
@@ -541,49 +613,55 @@ function openCreateIncidentModal(existingId) {
 
   // Populate staff checklist
   var involvedIds = new Set();
-  if (existingId) {
-    var existing = cachedIncidents.find(function(i) { return i.id === existingId; });
-    if (existing) {
-      involvedIds = new Set((existing.schedules || []).map(function(s) { return String(s.emp_id); }));
-      var hasResignedInvolved = (existing.schedules || []).some(function(s) {
-        var empObj = (State.employees || []).find(function(e) { return (e.empId || e.emp_id) === s.emp_id; });
-        return (s.emp_status === 'Resigned' || s.emp_status === 'RESIGNED') || (empObj && String(empObj.status || '').trim().toUpperCase() === 'RESIGNED');
-      });
-      var checkRes = document.getElementById('adminIncShowResignedStaff');
-      if (checkRes) checkRes.checked = Boolean(hasResignedInvolved);
-    }
+  var existing = existingId ? cachedIncidents.find(function(i) { return i.id === existingId; }) : null;
+  if (existing) {
+    involvedIds = new Set((existing.schedules || []).map(function(s) { return String(s.emp_id); }));
+    var hasResignedInvolved = (existing.schedules || []).some(function(s) {
+      var empObj = (State.employees || []).find(function(e) { return (e.empId || e.emp_id) === s.emp_id; });
+      return (s.emp_status === 'Resigned' || s.emp_status === 'RESIGNED') || (empObj && String(empObj.status || '').trim().toUpperCase() === 'RESIGNED');
+    });
+    var checkRes = document.getElementById('adminIncShowResignedStaff');
+    if (checkRes) checkRes.checked = Boolean(hasResignedInvolved);
   } else {
     var checkRes = document.getElementById('adminIncShowResignedStaff');
     if (checkRes) checkRes.checked = false;
   }
 
+  setAdminIncApprovedLockState(Boolean(existing && existing.status === 'APPROVED'));
   renderAdminIncStaffChecklist(involvedIds);
 
   // Fill default values or existing values
-  if (existingId) {
-    var existing = cachedIncidents.find(function(i) { return i.id === existingId; });
-    if (existing) {
-      document.getElementById('adminIncDate').value = existing.incident_date;
-      document.getElementById('adminIncBranch').value = existing.branch_id;
-      document.getElementById('adminIncCategory').value = existing.category;
-      document.getElementById('adminIncTitle').value = existing.title;
-      document.getElementById('adminIncTotalAmount').value = existing.total_incident_amount;
-      document.getElementById('adminIncCompanyAbsorbed').value = existing.company_absorbed_amount || 0;
-      document.getElementById('adminIncDescription').value = existing.description || '';
-      var cachedPhoto = existing.evidence_photo_url || incidentPhotoRegistry['inc_' + existing.id] || '';
-      document.getElementById('adminIncPhotoUrl').value = cachedPhoto;
-      if (!cachedPhoto && existing.has_evidence_photo) {
-        callApi('getIncidentPhoto', { id: existing.id }).then(function(r) {
-          if (r && r.success && r.evidence_photo_url) {
-            existing.evidence_photo_url = r.evidence_photo_url;
-            incidentPhotoRegistry['inc_' + existing.id] = r.evidence_photo_url;
-            if (activeCreatingIncidentId === existing.id) {
-              var photoInput = document.getElementById('adminIncPhotoUrl');
-              if (photoInput && !photoInput.value) photoInput.value = r.evidence_photo_url;
-            }
+  if (existing) {
+    document.getElementById('adminIncDate').value = existing.incident_date;
+    document.getElementById('adminIncBranch').value = existing.branch_id;
+    document.getElementById('adminIncCategory').value = existing.category;
+    document.getElementById('adminIncTitle').value = existing.title;
+    document.getElementById('adminIncTotalAmount').value = existing.total_incident_amount;
+    document.getElementById('adminIncCompanyAbsorbed').value = existing.company_absorbed_amount || 0;
+    document.getElementById('adminIncDescription').value = existing.description || '';
+    var cachedPhoto = existing.evidence_photo_url || incidentPhotoRegistry['inc_' + existing.id] || '';
+    document.getElementById('adminIncPhotoUrl').value = cachedPhoto;
+    if (cachedPhoto) {
+      syncAdminIncPhotoPreview(cachedPhoto, false);
+    } else if (existing.has_evidence_photo) {
+      syncAdminIncPhotoPreview('', true);
+      callApi('getIncidentPhoto', { id: existing.id }).then(function(r) {
+        if (r && r.success && r.evidence_photo_url) {
+          existing.evidence_photo_url = r.evidence_photo_url;
+          incidentPhotoRegistry['inc_' + existing.id] = r.evidence_photo_url;
+          if (activeCreatingIncidentId === existing.id && !adminIncClearPhotoFlag) {
+            var photoInput = document.getElementById('adminIncPhotoUrl');
+            if (photoInput && !photoInput.value) photoInput.value = r.evidence_photo_url;
+            syncAdminIncPhotoPreview(photoInput ? photoInput.value : r.evidence_photo_url, false);
           }
-        }).catch(function() {});
-      }
+        } else if (activeCreatingIncidentId === existing.id) {
+          syncAdminIncPhotoPreview('', false);
+        }
+      }).catch(function() {
+        if (activeCreatingIncidentId === existing.id) syncAdminIncPhotoPreview('', false);
+      });
+    } else {
+      syncAdminIncPhotoPreview('', false);
     }
   } else {
     document.getElementById('adminIncDate').value = new Date().toISOString().substring(0, 10);
@@ -593,6 +671,7 @@ function openCreateIncidentModal(existingId) {
     document.getElementById('adminIncCompanyAbsorbed').value = '0';
     document.getElementById('adminIncDescription').value = '';
     document.getElementById('adminIncPhotoUrl').value = '';
+    syncAdminIncPhotoPreview('', false);
   }
 
   updateAdminIncLiveSplit();
@@ -654,11 +733,15 @@ async function handleAdminIncPhotoUpload(event) {
       var ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, w, h);
       var compressed = canvas.toDataURL('image/jpeg', 0.78);
+      adminIncClearPhotoFlag = false;
       document.getElementById('adminIncPhotoUrl').value = compressed;
+      syncAdminIncPhotoPreview(compressed, false);
       Swal.fire({ icon: 'success', title: 'อัปโหลดและย่อขนาดรูปสำเร็จ', timer: 1000, showConfirmButton: false });
     };
     img.onerror = function() {
+      adminIncClearPhotoFlag = false;
       document.getElementById('adminIncPhotoUrl').value = e.target.result;
+      syncAdminIncPhotoPreview(e.target.result, false);
       Swal.fire({ icon: 'success', title: 'อัปโหลดรูปสำเร็จ', timer: 1000, showConfirmButton: false });
     };
     img.src = e.target.result;
@@ -684,13 +767,15 @@ async function submitAdminIncidentForm(event) {
     Swal.fire('ข้อมูลไม่ครบ', 'กรุณาระบุวันที่และหัวข้อเรื่อง', 'warning');
     return;
   }
-  if (totalAmount <= 0) {
-    Swal.fire('ข้อมูลไม่ครบ', 'กรุณาระบุยอดความเสียหายที่มากกว่า 0', 'warning');
-    return;
-  }
-  if (involvedEmpIds.length === 0) {
-    Swal.fire('ข้อมูลไม่ครบ', 'กรุณาเลือกพนักงานผู้รับผิดชอบอย่างน้อย 1 คน', 'warning');
-    return;
+  if (!adminIncIsApprovedLocked) {
+    if (totalAmount <= 0) {
+      Swal.fire('ข้อมูลไม่ครบ', 'กรุณาระบุยอดความเสียหายที่มากกว่า 0', 'warning');
+      return;
+    }
+    if (involvedEmpIds.length === 0) {
+      Swal.fire('ข้อมูลไม่ครบ', 'กรุณาเลือกพนักงานผู้รับผิดชอบอย่างน้อย 1 คน', 'warning');
+      return;
+    }
   }
 
   try {
@@ -705,10 +790,18 @@ async function submitAdminIncidentForm(event) {
       companyAbsorbedAmount: companyAbsorbed,
       involvedEmpIds: involvedEmpIds,
       evidencePhotoUrl: photoUrl,
+      clearPhoto: adminIncClearPhotoFlag,
       username: getIncidentActiveUser()
     });
 
     if (data && data.success) {
+      if (activeCreatingIncidentId) {
+        if (adminIncClearPhotoFlag) {
+          delete incidentPhotoRegistry['inc_' + activeCreatingIncidentId];
+        } else if (photoUrl) {
+          incidentPhotoRegistry['inc_' + activeCreatingIncidentId] = photoUrl;
+        }
+      }
       Swal.fire('บันทึกสำเร็จ', data.message || 'บันทึกข้อมูลเรียบร้อยแล้ว', 'success');
       closeModal('modalCreateIncident');
       loadIncidents();
