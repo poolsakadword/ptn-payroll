@@ -7570,6 +7570,16 @@
             </div>
             <span id="adminIncStaffSelectedCount" style="font-size:11px;font-weight:700;color:#2563eb;background:#dbeafe;padding:1px 8px;border-radius:999px">เลือก 0 คน</span>
           </div>
+          <div style="position:relative;margin-bottom:6px">
+            <i class="fa-solid fa-magnifying-glass" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:12px;pointer-events:none"></i>
+            <input type="text" id="adminIncStaffSearch" autocomplete="off" placeholder="ค้นหาจากรหัส, ชื่อ-นามสกุล, ชื่อเล่น, แผนก..." oninput="onAdminIncStaffSearchInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();}" class="form-control" style="font-size:12px;padding:6px 30px 6px 30px;border-radius:8px;border:1px solid #cbd5e1;width:100%;background:#fff">
+            <button type="button" id="adminIncStaffSearchClear" onclick="clearAdminIncStaffSearch()" title="ล้างคำค้นหา" style="display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);background:#e2e8f0;color:#475569;border:none;width:18px;height:18px;border-radius:999px;font-size:11px;cursor:pointer;align-items:center;justify-content:center;line-height:1">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+          <div id="adminIncStaffSelectedTags" style="display:none;flex-wrap:wrap;gap:6px;margin-bottom:6px;padding:6px 8px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px">
+            <!-- Populated via JS -->
+          </div>
           <div id="adminIncStaffChecklist" style="max-height:160px;overflow-y:auto;border:1px solid #cbd5e1;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:4px;background:#f8fafc">
             <!-- Populated via JS -->
           </div>
@@ -7792,17 +7802,17 @@
     <div class="ins-actions-footer" id="ifeFooter" style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#f8fafc;border-top:1px solid #e2e8f0"></div>
   </aside>
 
-  <script src="js/config.js?v=11.18"></script>
-  <script src="js/modules/core.js?v=11.18"></script>
-  <script src="js/modules/auth.js?v=11.18"></script>
-  <script src="js/modules/branches-holidays.js?v=11.18"></script>
-  <script src="js/modules/payroll.js?v=11.18"></script>
-  <script src="js/modules/employees.js?v=11.18"></script>
-  <script src="js/modules/attendance.js?v=11.18"></script>
-  <script src="js/modules/documents.js?v=11.18"></script>
-  <script src="js/modules/ai-backup.js?v=11.18"></script>
-  <script src="js/modules/notifications.js?v=11.18"></script>
-  <script src="js/modules/incidents.js?v=11.18"></script>
-  <script src="js/app.js?v=11.18"></script>
+  <script src="js/config.js?v=11.19"></script>
+  <script src="js/modules/core.js?v=11.19"></script>
+  <script src="js/modules/auth.js?v=11.19"></script>
+  <script src="js/modules/branches-holidays.js?v=11.19"></script>
+  <script src="js/modules/payroll.js?v=11.19"></script>
+  <script src="js/modules/employees.js?v=11.19"></script>
+  <script src="js/modules/attendance.js?v=11.19"></script>
+  <script src="js/modules/documents.js?v=11.19"></script>
+  <script src="js/modules/ai-backup.js?v=11.19"></script>
+  <script src="js/modules/notifications.js?v=11.19"></script>
+  <script src="js/modules/incidents.js?v=11.19"></script>
+  <script src="js/app.js?v=11.19"></script>
 </body>
 </html>
