@@ -812,7 +812,7 @@ function updateReviewSchedulePreview() {
               return (
                 '<tr style="border-bottom:1px solid #e2e8f0">' +
                   '<td style="padding:6px 10px;font-weight:700">' + g.installment_no + ' / ' + g.total_installments + '</td>' +
-                  '<td style="padding:6px 10px;font-weight:600;color:#1e3a8a"><i class="fa-solid fa-calendar-days" style="margin-right:4px"></i> ' + escapeHtml(g.target_period) + '</td>' +
+                  '<td style="padding:6px 10px;font-weight:600;color:#1e3a8a"><i class="fa-solid fa-calendar-days" style="margin-right:4px"></i> ' + esc(g.target_period) + '</td>' +
                   '<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:700;color:#dc2626">฿' + perEmpAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
                   '<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:800;color:#b91c1c">฿' + totalGroupAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
                   '<td style="padding:6px 10px;text-align:center;white-space:nowrap">' + badgeHtml + '</td>' +
