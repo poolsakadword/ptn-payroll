@@ -129,8 +129,21 @@ function processAdminAlerts(data) {
     }
   });
 
-  // Check Anomalies
+  // Check Anomalies (Overbreak & Abnormal Late Clock-out)
   anomalies.forEach(function(an) {
+    if (an.anomaly_type === 'LATE_CLOCK_OUT') {
+      var lateKey = 'lateout_' + an.id + '_' + (an.late_clockout_minutes || 0);
+      if (!AdminNotifState.seenItemIds.has(lateKey)) {
+        newItems.push({
+          type: 'anomaly',
+          title: '🚨 แจ้งเตือนสแกนออกช้าผิดปกติ',
+          desc: (an.full_name || an.emp_id) + ' ออก ' + (an.clock_out || '-') + ' น. (ช้ากว่าสาขา +' + (an.late_clockout_minutes || 0) + ' น. / OT ' + (an.ot_hours || 0) + ' ชม.)'
+        });
+        AdminNotifState.seenItemIds.add(lateKey);
+      }
+      return;
+    }
+
     var key = 'an_' + an.id + '_' + (an.overbreak_minutes || 0);
     if (!AdminNotifState.seenItemIds.has(key)) {
       newItems.push({
@@ -232,6 +245,21 @@ function renderAdminNotifList(data) {
   });
 
   anomalies.forEach(function(an) {
+    if (an.anomaly_type === 'LATE_CLOCK_OUT') {
+      allItems.push({
+        type: 'anomaly',
+        icon: 'fa-user-clock',
+        iconCol: '#d97706',
+        iconBg: '#fef3c7',
+        title: 'สแกนออกช้าผิดปกติ: ' + (an.full_name || an.emp_id),
+        desc: 'ออก ' + (an.clock_out || '-') + ' (สาขา ' + (an.peer_baseline_time || '-') + ' • ช้า +' + (an.late_clockout_minutes || 0) + ' น. • OT ' + (an.ot_hours || 0) + ' ชม.)',
+        actionTab: 'attendance',
+        actionSubTab: 'ai_inspector',
+        actionSection: 'late_clockout'
+      });
+      return;
+    }
+
     allItems.push({
       type: 'anomaly',
       icon: 'fa-triangle-exclamation',
@@ -254,7 +282,8 @@ function renderAdminNotifList(data) {
 
   var html = '';
   allItems.forEach(function(item) {
-    html += '<div onclick="handleAdminNotifClick(\'' + item.actionTab + '\')" style="display:flex;align-items:flex-start;gap:10px;padding:9px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;cursor:pointer;transition:all 0.15s ease" onmouseover="this.style.background=\'#eff6ff\'" onmouseout="this.style.background=\'#f8fafc\'">' +
+    var subArg = item.actionSubTab ? (", '" + item.actionSubTab + "'") : '';
+    html += '<div onclick="handleAdminNotifClick(\'' + item.actionTab + '\'' + subArg + ')" style="display:flex;align-items:flex-start;gap:10px;padding:9px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;cursor:pointer;transition:all 0.15s ease" onmouseover="this.style.background=\'#eff6ff\'" onmouseout="this.style.background=\'#f8fafc\'">' +
       '<div style="width:30px;height:30px;border-radius:8px;background:' + item.iconBg + ';color:' + item.iconCol + ';display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0">' +
         '<i class="fa-solid ' + item.icon + '"></i>' +
       '</div>' +
@@ -268,11 +297,19 @@ function renderAdminNotifList(data) {
   container.innerHTML = html;
 }
 
-function handleAdminNotifClick(tabName) {
+function handleAdminNotifClick(tabName, subTabName) {
   var dropdown = document.getElementById('adminNotifDropdown');
   if (dropdown) dropdown.style.display = 'none';
   if (typeof switchTab === 'function') {
     switchTab(tabName);
+  }
+  if (subTabName && typeof switchAttendanceSubTab === 'function') {
+    setTimeout(function() {
+      switchAttendanceSubTab(subTabName);
+      if (subTabName === 'ai_inspector' && typeof setAiInspectorFilter === 'function') {
+        setAiInspectorFilter('LATE_CLOCK_OUT');
+      }
+    }, 150);
   }
 }
 

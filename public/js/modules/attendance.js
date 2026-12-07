@@ -1443,6 +1443,10 @@ function loadTimeAttendanceDashboard(opts) {
         var setBreakDuration = document.getElementById('attSetBreakDuration');
         if (setBreakMode && r.settings.break_tracking_mode) setBreakMode.value = r.settings.break_tracking_mode;
         if (setBreakDuration && r.settings.break_duration_minutes !== undefined) setBreakDuration.value = r.settings.break_duration_minutes;
+        var setLateOutThresh = document.getElementById('attSetLateClockOutThreshold');
+        if (setLateOutThresh) {
+          setLateOutThresh.value = (r.settings.late_clockout_threshold_minutes !== undefined) ? r.settings.late_clockout_threshold_minutes : 30;
+        }
 
         var setTimeWindowLock = document.getElementById('attSetEnableTimeWindows');
         var setWinInStart = document.getElementById('attSetWindowInStart');
@@ -6463,6 +6467,8 @@ function saveAttendanceSettingsFromPayroll(e) {
   var qrMode = document.getElementById('attSetQrMode') ? document.getElementById('attSetQrMode').value : 'HYBRID';
   var breakMode = document.getElementById('attSetBreakMode') ? document.getElementById('attSetBreakMode').value : 'AUTO_DEDUCT';
   var breakDuration = document.getElementById('attSetBreakDuration') ? Number(document.getElementById('attSetBreakDuration').value) : 60;
+  var lateClockOutThresholdEl = document.getElementById('attSetLateClockOutThreshold');
+  var lateClockOutThreshold = (lateClockOutThresholdEl && lateClockOutThresholdEl.value !== '') ? Math.max(0, Number(lateClockOutThresholdEl.value) || 0) : 30;
 
   var enableTimeWindows = document.getElementById('attSetEnableTimeWindows') ? (document.getElementById('attSetEnableTimeWindows').checked ? 'true' : 'false') : 'false';
   var winInStart = document.getElementById('attSetWindowInStart') ? document.getElementById('attSetWindowInStart').value : '06:00';
@@ -6524,6 +6530,7 @@ function saveAttendanceSettingsFromPayroll(e) {
     qr_mode: qrMode,
     break_tracking_mode: breakMode,
     break_duration_minutes: breakDuration,
+    late_clockout_threshold_minutes: String(lateClockOutThreshold),
     enable_time_window_restrictions: enableTimeWindows,
     window_in_start: winInStart,
     window_in_end: winInEnd,
@@ -6758,7 +6765,7 @@ var _aiInspectorBranches = null;
 
 function setAiInspectorFilter(filterName) {
   _aiInspectorFilter = filterName || 'ALL_ANOMALY';
-  var filters = ['ALL_ANOMALY', 'OVERBREAK', 'EARLY_OUT', 'PASSED'];
+  var filters = ['ALL_ANOMALY', 'OVERBREAK', 'EARLY_OUT', 'LATE_CLOCK_OUT', 'PASSED'];
   filters.forEach(function(f) {
     var btn = document.getElementById('btnAiFilter_' + f);
     if (btn) {
@@ -6775,6 +6782,18 @@ function setAiInspectorFilter(filterName) {
   });
   renderAiInspectorCards();
 }
+
+function inspectEmployeeLogsFromAi(empId, fullName) {
+  if (typeof switchAttendanceSubTab === 'function') {
+    switchAttendanceSubTab('logs');
+  }
+  setTimeout(function() {
+    if (typeof selectAttendanceEmp === 'function') {
+      selectAttendanceEmp(empId, fullName || empId);
+    }
+  }, 120);
+}
+window.inspectEmployeeLogsFromAi = inspectEmployeeLogsFromAi;
 
 function initAiInspectorPeriodOptions() {
   var sel = document.getElementById('aiInspectorPeriodSelect');
@@ -6915,6 +6934,7 @@ function classifyEmployeeAttendanceAnomaly(s, isOngoing) {
       isUnexcusedAbsent: false,
       isHabitualMissingBreak: false,
       isUncertifiedSick: false,
+      isAbnormalLateClockOut: false,
       statusType: 'EXEMPT',
       statusLabel: 'ยกเว้นการลงเวลา (ผู้บริหาร/วิชาชีพ)',
       diagnosticReason: 'ได้รับการยกเว้นการลงเวลาตามนโยบายบริษัท',
@@ -6929,6 +6949,7 @@ function classifyEmployeeAttendanceAnomaly(s, isOngoing) {
   var severeOverbreakDays = [];
   var moderateOverbreakDays = [];
   var unexcusedAbsentDays = [];
+  var abnormalLateClockOutDays = [];
 
   daily.forEach(function(d) {
     var lateM = Number(d.morningLateMinutes || d.lateMinutes || 0);
@@ -6947,6 +6968,10 @@ function classifyEmployeeAttendanceAnomaly(s, isOngoing) {
     } else if (obM >= 5) {
       moderateOverbreakDays.push(d);
     }
+
+    if (d.isAbnormalLateClockOut) {
+      abnormalLateClockOutDays.push(d);
+    }
   });
 
   var absentDaysCount = Number(s.absentDays) || 0;
@@ -6959,8 +6984,9 @@ function classifyEmployeeAttendanceAnomaly(s, isOngoing) {
   var isSignificantOverbreak = (severeOverbreakDays.length > 0) || (moderateOverbreakDays.length >= 3);
   var isHabitualMissingBreak = (Number(s.missingBreakCount) >= 3) && !s.isBreakExempt;
   var isUncertifiedSick = (Number(s.sickNoCertDays) >= 2);
+  var isAbnormalLateClockOut = abnormalLateClockOutDays.length > 0;
 
-  var isTrueAnomaly = isUnexcusedAbsent || isSevereOrChronicLate || isSignificantOverbreak || isHabitualMissingBreak || isUncertifiedSick;
+  var isTrueAnomaly = isUnexcusedAbsent || isSevereOrChronicLate || isSignificantOverbreak || isHabitualMissingBreak || isUncertifiedSick || isAbnormalLateClockOut;
 
   var reasons = [];
   if (isUnexcusedAbsent) {
@@ -6978,6 +7004,14 @@ function classifyEmployeeAttendanceAnomaly(s, isOngoing) {
   } else if (isSignificantOverbreak) {
     reasons.push('พักเที่ยงเกินเวลาเป็นประจำ (' + moderateOverbreakDays.length + ' วัน)');
   }
+  if (isAbnormalLateClockOut) {
+    var maxDiff = Math.max.apply(null, abnormalLateClockOutDays.map(function(d) { return Number(d.lateClockOutMinutes || 0); }));
+    var sampleDay = abnormalLateClockOutDays[0] || {};
+    reasons.push(
+      'สแกนออกช้ากว่าเพื่อนร่วมสาขา ' + abnormalLateClockOutDays.length + ' วัน ' +
+      '(สูงสุด +' + maxDiff + ' น. • เพื่อนสาขาออก ~' + (sampleDay.peerBaselineTime || '19:00') + ' น.)'
+    );
+  }
   if (isHabitualMissingBreak) {
     reasons.push('ไม่สแกนออกพัก ' + s.missingBreakCount + ' ครั้ง (ผิดระเบียบการสแกนพักซ้ำซาก)');
   }
@@ -6988,10 +7022,10 @@ function classifyEmployeeAttendanceAnomaly(s, isOngoing) {
   var flaggedDays = daily.filter(function(d) {
     var lm = Number(d.morningLateMinutes || d.lateMinutes || 0);
     var ob = Number(d.overbreakMinutes || 0);
-    return (lm >= 15 || (lm > 0 && s.lateTimes >= 3) || ob >= 15 || (ob >= 5 && moderateOverbreakDays.length >= 3) || (d.isAbsent && d.statusColor === '#dc2626'));
+    return (lm >= 15 || (lm > 0 && s.lateTimes >= 3) || ob >= 15 || (ob >= 5 && moderateOverbreakDays.length >= 3) || d.isAbnormalLateClockOut || (d.isAbsent && d.statusColor === '#dc2626'));
   });
-  if (flaggedDays.length === 0 && (severeLateDays.length || severeOverbreakDays.length || unexcusedAbsentDays.length)) {
-    flaggedDays = severeLateDays.concat(severeOverbreakDays).concat(unexcusedAbsentDays);
+  if (flaggedDays.length === 0 && (severeLateDays.length || severeOverbreakDays.length || unexcusedAbsentDays.length || abnormalLateClockOutDays.length)) {
+    flaggedDays = severeLateDays.concat(severeOverbreakDays).concat(abnormalLateClockOutDays).concat(unexcusedAbsentDays);
   }
 
   return {
@@ -7001,6 +7035,7 @@ function classifyEmployeeAttendanceAnomaly(s, isOngoing) {
     isUnexcusedAbsent: isUnexcusedAbsent,
     isHabitualMissingBreak: isHabitualMissingBreak,
     isUncertifiedSick: isUncertifiedSick,
+    isAbnormalLateClockOut: isAbnormalLateClockOut,
     diagnosticReason: reasons.join(', ') || 'สถิติการลงเวลาไม่เป็นไปตามระเบียบ',
     flaggedDays: flaggedDays,
     worstDay: flaggedDays[0] || daily[0] || {}
@@ -7015,6 +7050,7 @@ function renderAiInspectorDashboard(summaryList) {
   var trueAnomalyList = [];
   var overbreakList = [];
   var earlyOutList = [];
+  var lateClockOutList = [];
   var passedList = [];
   var totalGpsScansAll = 0;
   var totalGeofenceFailsAll = 0;
@@ -7037,6 +7073,9 @@ function renderAiInspectorDashboard(summaryList) {
     }
     if (c.isSevereOrChronicLate || c.isUnexcusedAbsent) {
       earlyOutList.push(s);
+    }
+    if (c.isAbnormalLateClockOut) {
+      lateClockOutList.push(s);
     }
   });
 
@@ -7097,6 +7136,7 @@ function renderAiInspectorDashboard(summaryList) {
   if (document.getElementById('cntAiFilterAll')) document.getElementById('cntAiFilterAll').textContent = anomalyCount;
   if (document.getElementById('cntAiFilterOverbreak')) document.getElementById('cntAiFilterOverbreak').textContent = obCount;
   if (document.getElementById('cntAiFilterEarly')) document.getElementById('cntAiFilterEarly').textContent = earlyOutList.length;
+  if (document.getElementById('cntAiFilterLateOut')) document.getElementById('cntAiFilterLateOut').textContent = lateClockOutList.length;
   if (document.getElementById('cntAiFilterPassed')) document.getElementById('cntAiFilterPassed').textContent = passedCount;
 
   // Update Insights List Dynamically
@@ -7357,6 +7397,8 @@ function renderAiInspectorCards() {
       if (c.isSignificantOverbreak) filtered.push({ emp: s, info: c });
     } else if (filter === 'EARLY_OUT') {
       if (c.isSevereOrChronicLate || c.isUnexcusedAbsent) filtered.push({ emp: s, info: c });
+    } else if (filter === 'LATE_CLOCK_OUT') {
+      if (c.isAbnormalLateClockOut) filtered.push({ emp: s, info: c });
     } else if (filter === 'ALL_ANOMALY') {
       if (c.isTrueAnomaly) filtered.push({ emp: s, info: c });
     } else if (filter === 'PASSED') {
@@ -7443,6 +7485,8 @@ function renderAiInspectorCards() {
       riskBadge = '<span id="aiBadgeRisk_' + empId + '" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">🚨 ขาดงานไม่มีใบลา</span>';
     } else if (c.isSevereOrChronicLate) {
       riskBadge = '<span id="aiBadgeRisk_' + empId + '" style="background:#fff1f2;color:#e11d48;border:1px solid #fecdd3;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">⏰ สายระดับวิกฤต (&gt;15น.)</span>';
+    } else if (c.isAbnormalLateClockOut) {
+      riskBadge = '<span id="aiBadgeRisk_' + empId + '" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">🕒 สแกนออกช้าผิดปกติ</span>';
     } else if (c.isSignificantOverbreak) {
       riskBadge = '<span id="aiBadgeRisk_' + empId + '" style="background:#fffbeb;color:#d97706;border:1px solid #fde68a;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">☕ พักเกินเวลามีนัยสำคัญ</span>';
     } else if (c.isHabitualMissingBreak) {
@@ -7457,8 +7501,10 @@ function renderAiInspectorCards() {
       abnormalDays.slice(0, 5).forEach(function(d) {
         var dayDateParts = (d.date || '').split('-');
         var dayFormatted = dayDateParts[2] ? (parseInt(dayDateParts[2], 10) + ' ' + (['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'][parseInt(dayDateParts[1], 10) - 1] || '')) : d.date;
-        var icon = Number(d.overbreakMinutes) > 0 ? '☕' : (Number(d.morningLateMinutes) > 0 ? '⏰' : (d.isAbsent ? '🚨' : '⚠️'));
-        var text = d.isAbsent ? 'ขาดงาน' : (Number(d.morningLateMinutes) > 0 ? ('สาย ' + d.morningLateMinutes + ' น.') : (Number(d.overbreakMinutes) > 0 ? ('พักเกิน ' + d.overbreakMinutes + ' น.') : (d.statusText || 'ผิดปกติ')));
+        var icon = d.isAbnormalLateClockOut ? '🕒' : (Number(d.overbreakMinutes) > 0 ? '☕' : (Number(d.morningLateMinutes) > 0 ? '⏰' : (d.isAbsent ? '🚨' : '⚠️')));
+        var text = d.isAbnormalLateClockOut
+          ? ('ออก ' + String(d.clockOut || '-').substring(0, 5) + ' (สาขา ~' + (d.peerBaselineTime || '-') + ', +' + (d.lateClockOutMinutes || 0) + 'น. / OT ' + (d.otHours || 0) + 'ชม.)')
+          : (d.isAbsent ? 'ขาดงาน' : (Number(d.morningLateMinutes) > 0 ? ('สาย ' + d.morningLateMinutes + ' น.') : (Number(d.overbreakMinutes) > 0 ? ('พักเกิน ' + d.overbreakMinutes + ' น.') : (d.statusText || 'ผิดปกติ'))));
         tagsHtml += '<span style="background:#f8fafc;border:1px solid #cbd5e1;padding:4px 9px;border-radius:6px;font-size:11px;color:#334155;display:inline-flex;align-items:center;gap:5px;font-weight:600">' +
           '<span>' + icon + '</span> <strong style="color:#0f172a">' + dayFormatted + ':</strong> ' + esc(text) +
         '</span>';
@@ -7470,11 +7516,14 @@ function renderAiInspectorCards() {
     var outTime = worstDay.clockOut && worstDay.clockOut !== '-' ? worstDay.clockOut.substring(0, 5) : '19:00';
     var overbreakM = Number(worstDay.overbreakMinutes) || 0;
     var lateM = Number(worstDay.morningLateMinutes) || 0;
+    var lateOutM = Number(worstDay.lateClockOutMinutes) || 0;
 
     var timelineHtml = '<div style="background:#f8fafc;padding:12px;border-radius:10px;border:1px solid #e2e8f0">' +
-      '<div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;color:#334155;margin-bottom:8px">' +
+      '<div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;color:#334155;margin-bottom:8px;gap:6px;flex-wrap:wrap">' +
         '<span>📊 ไทม์ไลน์เวลาทำงาน (' + (worstDay.date || 'วันที่ตรวจพบ') + ')</span>' +
-        (overbreakM > 0 ? '<span style="color:#d97706;font-family:monospace">พักเกิน ' + overbreakM + ' นาที</span>' : (lateM > 0 ? '<span style="color:#e11d48;font-family:monospace">สายเช้า ' + lateM + ' นาที</span>' : (worstDay.isAbsent ? '<span style="color:#dc2626;font-family:monospace">ไม่พบประวัติลงเวลา</span>' : ''))) +
+        (worstDay.isAbnormalLateClockOut
+          ? '<span style="color:#b45309;font-family:monospace">ออกช้ากว่าสาขา +' + lateOutM + ' น. (สาขา ~' + esc(worstDay.peerBaselineTime || '-') + ')</span>'
+          : (overbreakM > 0 ? '<span style="color:#d97706;font-family:monospace">พักเกิน ' + overbreakM + ' นาที</span>' : (lateM > 0 ? '<span style="color:#e11d48;font-family:monospace">สายเช้า ' + lateM + ' นาที</span>' : (worstDay.isAbsent ? '<span style="color:#dc2626;font-family:monospace">ไม่พบประวัติลงเวลา</span>' : '')))) +
       '</div>' +
       '<div class="ai-timeline-bar">' +
         '<div class="ai-timeline-morning" style="width:' + (overbreakM > 0 ? '40%' : '48%') + '">' + inTime + ' - 13:00</div>' +
@@ -7524,7 +7573,12 @@ function renderAiInspectorCards() {
         '<div style="font-size:11.5px;color:#475569">' +
           'สถานะเบี้ยขยัน: <strong style="color:' + (isDiligenceLost ? '#e11d48' : '#059669') + '">' + (isDiligenceLost ? 'หลุดสิทธิ์เบี้ยขยัน' : 'ได้รับเบี้ยขยัน') + '</strong>' +
         '</div>' +
-        '<div style="display:flex;gap:8px" id="aiCardActions_' + empId + '">' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap" id="aiCardActions_' + empId + '">' +
+          (c.isAbnormalLateClockOut ? (
+            '<button type="button" onclick="inspectEmployeeLogsFromAi(\'' + esc(empId) + '\', \'' + esc(fullName) + '\')" class="btn btn-sm" style="background:#fffbeb;color:#b45309;font-weight:700;font-size:11.5px;padding:6px 12px;border-radius:8px;border:1px solid #fcd34d;cursor:pointer">' +
+              '<i class="fa-solid fa-clock-rotate-left"></i> ตรวจบันทึกเวลา / แก้ไข OT' +
+            '</button>'
+          ) : '') +
           '<button type="button" id="btnAiApprove_' + empId + '" onclick="aiInspectorApproveAllowance(\'' + esc(empId) + '\', \'' + esc(nick) + '\')" class="btn btn-sm" style="background:#059669;color:#fff;font-weight:700;font-size:11.5px;padding:6px 12px;border-radius:8px;border:none;cursor:pointer">' +
             '<i class="fa-solid fa-check"></i> ' + (isDiligenceLost ? 'อนุโลมให้ได้รับเบี้ยขยัน (1,000฿)' : 'ยืนยันจ่ายเบี้ยขยัน (1,000฿)') +
           '</button>' +
