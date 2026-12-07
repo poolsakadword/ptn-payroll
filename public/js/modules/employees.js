@@ -1969,10 +1969,31 @@ function populatePayslipModal(row) {
   var displayTotalDedRaw = (isEarned && row.earnedTotalDeductions !== undefined) ? Number(row.earnedTotalDeductions) : (Number(row.totalDeductions) || 0);
   var displayNet = (isEarned && row.earnedNetPay !== undefined) ? Number(row.earnedNetPay) : (Number(row.netPay) || 0);
 
-  var inputRec = State.inputRecords.find(function(x) { return x.empId === row.empId; });
-  var lateDedVal = inputRec ? (Number(inputRec.lateDeduct) || 0) : 0;
+  var inputRec = (State.inputRecords || []).find(function(x) { return x.empId === row.empId && (!x.period || !row.period || x.period === row.period); });
+  var lateDedVal = (row.lateDeduct !== undefined && row.lateDeduct !== null)
+    ? (Number(row.lateDeduct) || 0)
+    : (inputRec ? (Number(inputRec.lateDeduct) || 0) : 0);
   if (lateDedVal > leaveDedTotal) lateDedVal = leaveDedTotal;
-  var absentLeaveDedVal = Math.max(0, Math.round((leaveDedTotal - lateDedVal) * 100) / 100);
+  var nonLateDedVal = Math.max(0, Math.round((leaveDedTotal - lateDedVal) * 100) / 100);
+  var absentLeaveDedVal = (row.absentLeaveDeduct !== undefined && row.absentLeaveDeduct !== null)
+    ? (Number(row.absentLeaveDeduct) || 0)
+    : nonLateDedVal;
+  var sickDedVal = (row.sickLeaveDeduct !== undefined && row.sickLeaveDeduct !== null)
+    ? (Number(row.sickLeaveDeduct) || 0)
+    : 0;
+  if (row.sickLeaveDeduct === undefined && inputRec && nonLateDedVal > 0 && Number(inputRec.unpaidSickLeaveDays) > 0) {
+    var absF = (State.payrollDefaults && Number(State.payrollDefaults.absentFactor)) || 1.5;
+    var lvF = (State.payrollDefaults && Number(State.payrollDefaults.leaveFactor)) || 1.0;
+    var absW = (Number(inputRec.absentDays) || 0) * absF + (Number(inputRec.leaveDays) || 0) * lvF;
+    var sickW = (Number(inputRec.unpaidSickLeaveDays) || 0) * lvF;
+    if (absW <= 0) {
+      sickDedVal = nonLateDedVal;
+      absentLeaveDedVal = 0;
+    } else if (absW + sickW > 0) {
+      sickDedVal = Math.round((nonLateDedVal * (sickW / (absW + sickW))) * 100) / 100;
+      absentLeaveDedVal = Math.max(0, Math.round((nonLateDedVal - sickDedVal) * 100) / 100);
+    }
+  }
 
   // Align Earnings & Deductions totals with PTN Time layout (leave/late shown under Deductions)
   var totalEarningsDisplay = Math.round((displayBase + otPayVal + allowanceVal + bonusVal) * 100) / 100;
@@ -1995,6 +2016,7 @@ function populatePayslipModal(row) {
   setEl('psAdvDed', fmtNum(advDedVal));
   setEl('psLateDed', fmtNum(lateDedVal));
   setEl('psAbsentLeaveDed', fmtNum(absentLeaveDedVal));
+  setEl('psSickDed', fmtNum(sickDedVal));
 
   var otherDedRow = document.getElementById('psOtherDedRow');
   if (otherDedRow) {
@@ -2023,12 +2045,14 @@ function populatePayslipModal(row) {
   var netThaiWords = (typeof bahtText === 'function') ? bahtText(displayNet) : '';
   setEl('psNetPayText', netThaiWords ? '(' + netThaiWords + ')' : '');
 
-  var absentDaysVal = inputRec ? (Number(inputRec.absentDays) || 0) : 0;
-  var leaveDaysVal = inputRec ? (Number(inputRec.leaveDays) || 0) : 0;
-  var sickDaysVal = inputRec ? ((Number(inputRec.sickLeaveDays) || 0) + (Number(inputRec.unpaidSickLeaveDays) || 0)) : 0;
+  var absentDaysVal = (row.absentDays !== undefined && row.absentDays !== null) ? (Number(row.absentDays) || 0) : (inputRec ? (Number(inputRec.absentDays) || 0) : 0);
+  var leaveDaysVal = (row.leaveDays !== undefined && row.leaveDays !== null) ? (Number(row.leaveDays) || 0) : (inputRec ? (Number(inputRec.leaveDays) || 0) : 0);
+  var sickCertVal = (row.sickLeaveDays !== undefined && row.sickLeaveDays !== null) ? (Number(row.sickLeaveDays) || 0) : (inputRec ? (Number(inputRec.sickLeaveDays) || 0) : 0);
+  var unpaidSickVal = (row.unpaidSickLeaveDays !== undefined && row.unpaidSickLeaveDays !== null) ? (Number(row.unpaidSickLeaveDays) || 0) : (inputRec ? (Number(inputRec.unpaidSickLeaveDays) || 0) : 0);
+  var sickDaysVal = Math.round((sickCertVal + unpaidSickVal) * 100) / 100;
   var statsEl = document.getElementById('psStatsLine');
   if (statsEl) {
-    statsEl.innerHTML = 'สถิติประจำงวด: ขาดงาน <b style="color:#0f172a">' + absentDaysVal + '</b> วัน | ลากิจ <b style="color:#0f172a">' + leaveDaysVal + '</b> วัน | ลาป่วย <b style="color:#0f172a">' + sickDaysVal + '</b> วัน';
+    statsEl.innerHTML = 'สถิติประจำงวด: ขาดงาน <b style="color:#0f172a">' + absentDaysVal + '</b> วัน | ลากิจ <b style="color:#0f172a">' + leaveDaysVal + '</b> วัน | ลาป่วย <b style="color:#0f172a">' + sickDaysVal + '</b> วัน' + (unpaidSickVal > 0 ? ' (ไม่มีใบ ' + unpaidSickVal + ' วัน)' : '');
   }
 
   // Carried debt ending deficit to next period (if net pay would have been negative)

@@ -28,9 +28,100 @@ export const EMPLOYEE_LIST_COLS = `
   CASE WHEN photo_url IS NOT NULL AND photo_url != '' THEN 1 ELSE 0 END AS has_photo
 `;
 
-export function mapPayrollCalcHistoryRecord(c, inputMap, empMap) {
+export function splitLeaveAndSickDeductions({ leaveDeduction, inputRow, absentFactor = 1.5, leaveFactor = 1.0, sickLeaveQuota = 10, priorUsedSick = 0 }) {
+  const leaveDedTotal = Math.max(0, Number(leaveDeduction) || 0);
+  const lateDedRaw = Math.max(0, Number(inputRow && inputRow.late_deduct) || 0);
+  const lateDeduct = Math.min(leaveDedTotal, Math.round(lateDedRaw * 100) / 100);
+  const nonLateDed = Math.max(0, Math.round((leaveDedTotal - lateDeduct) * 100) / 100);
+
+  const absDays = Math.max(0, Number(inputRow && inputRow.absent_days) || 0);
+  const busDays = Math.max(0, Number(inputRow && inputRow.leave_days) || 0);
+  const unpaidNoCertDays = Math.max(0, Number(inputRow && inputRow.unpaid_sick_leave_days) || 0);
+  const certSickDays = Math.max(0, Number(inputRow && inputRow.sick_leave_days) || 0);
+
+  const availQuota = Math.max(0, (Number(sickLeaveQuota) || 10) - (Number(priorUsedSick) || 0));
+  const overQuotaCertDays = Math.max(0, certSickDays - availQuota);
+  const unpaidSickTotalDays = unpaidNoCertDays + overQuotaCertDays;
+
+  const absFactorNum = Number(absentFactor) || 1.5;
+  const leaveFactorNum = Number(leaveFactor) || 1.0;
+  const absLeaveWeight = (absDays * absFactorNum) + (busDays * leaveFactorNum);
+  const sickWeight = unpaidSickTotalDays * leaveFactorNum;
+  const totalWeight = absLeaveWeight + sickWeight;
+
+  let sickLeaveDeduct = 0;
+  let absentLeaveDeduct = nonLateDed;
+  if (nonLateDed > 0 && sickWeight > 0) {
+    if (absLeaveWeight <= 0) {
+      sickLeaveDeduct = nonLateDed;
+      absentLeaveDeduct = 0;
+    } else if (totalWeight > 0) {
+      sickLeaveDeduct = Math.round((nonLateDed * (sickWeight / totalWeight)) * 100) / 100;
+      absentLeaveDeduct = Math.max(0, Math.round((nonLateDed - sickLeaveDeduct) * 100) / 100);
+    }
+  }
+
+  return { lateDeduct, absentLeaveDeduct, sickLeaveDeduct };
+}
+
+function buildPriorSickDaysByPeriodEmp(empList, allSickInputs) {
+  const empBaseMap = {};
+  for (const emp of (empList || [])) {
+    const eid = String(emp.emp_id || emp.empId || '').trim();
+    if (!eid) continue;
+    empBaseMap[eid] = {
+      priorSickDays: Number(emp.prior_sick_days ?? emp.priorSickDays) || 0,
+      priorSickYear: Number(emp.prior_sick_year ?? emp.priorSickYear) || 0
+    };
+  }
+
+  const parsedByRow = [];
+  for (const row of (allSickInputs || [])) {
+    if (!row || !row.period || !row.emp_id) continue;
+    const p = parsePeriodYearMonth(row.period);
+    parsedByRow.push({
+      period: row.period,
+      empId: String(row.emp_id).trim(),
+      yearBE: p.yearBE,
+      yearCE: p.yearCE,
+      month: p.month,
+      sickDays: Number(row.sick_leave_days) || 0
+    });
+  }
+
+  return (periodStr, empId) => {
+    const eid = String(empId || '').trim();
+    const target = parsePeriodYearMonth(periodStr);
+    let total = 0;
+    const baseInfo = empBaseMap[eid];
+    if (baseInfo && baseInfo.priorSickYear === target.yearCE && baseInfo.priorSickDays > 0) {
+      total += baseInfo.priorSickDays;
+    }
+    if (target.month > 1) {
+      for (const r of parsedByRow) {
+        if (r.empId === eid && r.period !== periodStr && r.yearBE === target.yearBE && r.month < target.month) {
+          total += r.sickDays;
+        }
+      }
+    }
+    return total;
+  };
+}
+
+export function mapPayrollCalcHistoryRecord(c, inputMap, empMap, policyOpts = {}) {
   const inp = (inputMap && inputMap[`${c.period}_${c.emp_id}`]) || (inputMap && inputMap[c.period]) || {};
   const emp = (empMap && empMap[c.emp_id]) || {};
+  const priorUsedSick = typeof policyOpts.getPriorUsedSick === 'function'
+    ? policyOpts.getPriorUsedSick(c.period, c.emp_id)
+    : 0;
+  const split = splitLeaveAndSickDeductions({
+    leaveDeduction: c.leave_deduction,
+    inputRow: inp,
+    absentFactor: policyOpts.absentFactor,
+    leaveFactor: policyOpts.leaveFactor,
+    sickLeaveQuota: policyOpts.sickLeaveQuota,
+    priorUsedSick
+  });
   return {
     period: c.period,
     empId: c.emp_id,
@@ -46,7 +137,10 @@ export function mapPayrollCalcHistoryRecord(c, inputMap, empMap) {
     absentDays: Number(inp.absent_days) || 0,
     leaveDays: Number(inp.leave_days) || 0,
     sickLeaveDays: Number(inp.sick_leave_days) || 0,
-    lateDeduct: Number(inp.late_deduct) || 0,
+    unpaidSickLeaveDays: Number(inp.unpaid_sick_leave_days) || 0,
+    lateDeduct: split.lateDeduct,
+    absentLeaveDeduct: split.absentLeaveDeduct,
+    sickLeaveDeduct: split.sickLeaveDeduct,
     otHours: Number(c.ot_hours) || 0,
     otRate: Number(c.ot_rate) || 40,
     otPay: Number(c.ot_pay) || 0,
@@ -501,6 +595,19 @@ export const payrollHandlers = {
           rawCalcs = rawCalcs.filter(c => !confidentialEmpIdSet.has(c.emp_id));
         }
 
+        const rawInputByEmp = {};
+        for (const ri of rawInputs) rawInputByEmp[ri.emp_id] = ri;
+
+        const getSetVal = (k, def) => {
+          const sr = (settingsRows.results || []).find(r => r.key === k);
+          return (sr && sr.value !== undefined && sr.value !== null && !isNaN(Number(sr.value))) ? Number(sr.value) : def;
+        };
+        const policyAbsentFactor = getSetVal('AbsentFactor', 1.5);
+        const policyLeaveFactor = getSetVal('LeaveFactor', 1.0);
+        const policySickQuota = getSetVal('SickLeaveQuota', 10);
+        const periodSickRows = (await db.prepare('SELECT period, emp_id, COALESCE(sick_leave_days, 0) as sick_leave_days FROM monthly_inputs WHERE sick_leave_days > 0').all().catch(() => ({ results: [] }))).results || [];
+        const getPriorUsedSickForPeriod = buildPriorSickDaysByPeriodEmp(empQuery.results || [], periodSickRows);
+
         payrollList = rawCalcs.map(c => {
           const gross = Number(c.gross_pay) || 0;
           const ded = Number(c.total_deductions) || 0;
@@ -510,6 +617,15 @@ export const payrollHandlers = {
           totalNet += net;
 
           const emp = empObjMap[c.emp_id] || {};
+          const inpRow = rawInputByEmp[c.emp_id] || {};
+          const split = splitLeaveAndSickDeductions({
+            leaveDeduction: c.leave_deduction,
+            inputRow: inpRow,
+            absentFactor: policyAbsentFactor,
+            leaveFactor: policyLeaveFactor,
+            sickLeaveQuota: policySickQuota,
+            priorUsedSick: getPriorUsedSickForPeriod(period, c.emp_id)
+          });
           const contractBaseSal = Number(emp.baseSalary) || Number(c.base_salary) || 0;
           const dailyRate = workingDays > 0 ? (contractBaseSal / workingDays) : (contractBaseSal / 30);
           const empElapsed = getElapsedWorkingDaysInCutoff(dates.startDate, dates.endDate, todayBangkok, holidayDatesSet, emp.joinDate, emp.resignDate);
@@ -556,6 +672,13 @@ export const payrollHandlers = {
             allowance: allowance,
             bonus: bonus,
             leaveDeduction: leaveDeduction,
+            absentDays: Number(inpRow.absent_days) || 0,
+            leaveDays: Number(inpRow.leave_days) || 0,
+            sickLeaveDays: Number(inpRow.sick_leave_days) || 0,
+            unpaidSickLeaveDays: Number(inpRow.unpaid_sick_leave_days) || 0,
+            lateDeduct: split.lateDeduct,
+            absentLeaveDeduct: split.absentLeaveDeduct,
+            sickLeaveDeduct: split.sickLeaveDeduct,
             grossPay: gross,
             sso: Number(c.sso) || 0,
             pf: Number(c.pf) || 0,
@@ -1251,7 +1374,20 @@ export const payrollHandlers = {
         inputMap[`${i.period}_${i.emp_id}`] = i;
       }
 
-      const allRecords = calcs.map(c => mapPayrollCalcHistoryRecord(c, inputMap, empMap));
+      const policyRows = (await db.prepare("SELECT key, value FROM settings WHERE key IN ('AbsentFactor', 'LeaveFactor', 'SickLeaveQuota')").all().catch(() => ({ results: [] }))).results || [];
+      const getHistPolicyNum = (k, def) => {
+        const r = policyRows.find(x => x.key === k);
+        return (r && r.value !== undefined && !isNaN(Number(r.value))) ? Number(r.value) : def;
+      };
+      const allSickInputsAllHist = (await db.prepare('SELECT period, emp_id, COALESCE(sick_leave_days, 0) as sick_leave_days FROM monthly_inputs WHERE sick_leave_days > 0').all().catch(() => ({ results: [] }))).results || [];
+      const histPolicyOpts = {
+        absentFactor: getHistPolicyNum('AbsentFactor', 1.5),
+        leaveFactor: getHistPolicyNum('LeaveFactor', 1.0),
+        sickLeaveQuota: getHistPolicyNum('SickLeaveQuota', 10),
+        getPriorUsedSick: buildPriorSickDaysByPeriodEmp(emps, allSickInputsAllHist)
+      };
+
+      const allRecords = calcs.map(c => mapPayrollCalcHistoryRecord(c, inputMap, empMap, histPolicyOpts));
       allRecords.sort((a, b) => {
         const pDiff = getPeriodSortKey(a.period) - getPeriodSortKey(b.period);
         if (pDiff !== 0) return pDiff;
@@ -1283,8 +1419,21 @@ export const payrollHandlers = {
       const inputMap = {};
       for (const i of inputs.results || []) inputMap[i.period] = i;
 
+      const empPolicyRows = (await db.prepare("SELECT key, value FROM settings WHERE key IN ('AbsentFactor', 'LeaveFactor', 'SickLeaveQuota')").all().catch(() => ({ results: [] }))).results || [];
+      const getEmpHistNum = (k, def) => {
+        const r = empPolicyRows.find(x => x.key === k);
+        return (r && r.value !== undefined && !isNaN(Number(r.value))) ? Number(r.value) : def;
+      };
+      const empSickInputs = (inputs.results || []).filter(i => Number(i.sick_leave_days) > 0);
+      const empHistPolicyOpts = {
+        absentFactor: getEmpHistNum('AbsentFactor', 1.5),
+        leaveFactor: getEmpHistNum('LeaveFactor', 1.0),
+        sickLeaveQuota: getEmpHistNum('SickLeaveQuota', 10),
+        getPriorUsedSick: buildPriorSickDaysByPeriodEmp([emp], empSickInputs)
+      };
+
       const empMap = { [empId]: emp };
-      const historyList = (calcs.results || []).map(c => mapPayrollCalcHistoryRecord(c, inputMap, empMap));
+      const historyList = (calcs.results || []).map(c => mapPayrollCalcHistoryRecord(c, inputMap, empMap, empHistPolicyOpts));
       historyList.sort((a, b) => getPeriodSortKey(a.period) - getPeriodSortKey(b.period));
 
       const bkkYearCE = new Date(Date.now() + (7 * 3600 * 1000)).getFullYear();
