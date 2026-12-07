@@ -4294,6 +4294,15 @@ function viewAttendanceLogDetail(id) {
 // ATTENDANCE EDIT MODAL CONTROLLER & AUTO-CALCULATOR
 var _activeAttendanceEditLog = null;
 
+function roundOtHoursByMode(otMinutes) {
+  var mins = Math.max(0, Number(otMinutes) || 0);
+  var sel = document.getElementById('attSetOtRounding');
+  var mode = (sel && sel.value) || window._attOtRoundingMode || 'HALF_HOUR';
+  if (mode === 'HALF_HOUR') return Math.floor(mins / 30) * 0.5;
+  if (mode === 'QUARTER_HOUR') return Math.floor(mins / 15) * 0.25;
+  return Math.round((mins / 60) * 100) / 100;
+}
+
 function parseTimeToMin(timeStr) {
   if (!timeStr) return null;
   var s = String(timeStr).trim();
@@ -5460,15 +5469,6 @@ function onAddAttendanceTimeChanged() {
     } else if (Math.max(inMin, startMin) <= lunchStart && outMin >= lunchEnd) {
       breakMin = 60;
     }
-
-function roundOtHoursByMode(otMinutes) {
-  var mins = Math.max(0, Number(otMinutes) || 0);
-  var sel = document.getElementById('attSetOtRounding');
-  var mode = (sel && sel.value) || window._attOtRoundingMode || 'HALF_HOUR';
-  if (mode === 'HALF_HOUR') return Math.floor(mins / 30) * 0.5;
-  if (mode === 'QUARTER_HOUR') return Math.floor(mins / 15) * 0.25;
-  return Math.round((mins / 60) * 100) / 100;
-}
 
     if (isFullPay) {
       if (inMin >= lunchStart) {
