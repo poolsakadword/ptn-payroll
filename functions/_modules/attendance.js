@@ -16,13 +16,16 @@ import {
 function roundOtHoursByMode(otMinutes, roundingMode) {
   const mins = Math.max(0, Number(otMinutes) || 0);
   if (roundingMode === 'HALF_HOUR') return Math.floor(mins / 30) * 0.5;
+  if (roundingMode === 'HALF_HOUR_ROUND_UP') return Math.floor((mins + 15) / 30) * 0.5;
   if (roundingMode === 'QUARTER_HOUR') return Math.floor(mins / 15) * 0.25;
   return Math.round((mins / 60) * 100) / 100;
 }
 
 async function getOtRoundingMode(db) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = 'ot_rounding_mode'").first().catch(() => null);
-  return (row && row.value) ? String(row.value) : 'HALF_HOUR';
+  const row = await db.prepare("SELECT value FROM attendance_settings WHERE key = 'ot_rounding_mode'").first().catch(() => null);
+  if (row && row.value) return String(row.value);
+  const legacyRow = await db.prepare("SELECT value FROM settings WHERE key = 'ot_rounding_mode'").first().catch(() => null);
+  return (legacyRow && legacyRow.value) ? String(legacyRow.value) : 'HALF_HOUR';
 }
 
 function formatMinutesToHhMm(totalMins) {

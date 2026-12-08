@@ -4299,6 +4299,7 @@ function roundOtHoursByMode(otMinutes) {
   var sel = document.getElementById('attSetOtRounding');
   var mode = (sel && sel.value) || window._attOtRoundingMode || 'HALF_HOUR';
   if (mode === 'HALF_HOUR') return Math.floor(mins / 30) * 0.5;
+  if (mode === 'HALF_HOUR_ROUND_UP') return Math.floor((mins + 15) / 30) * 0.5;
   if (mode === 'QUARTER_HOUR') return Math.floor(mins / 15) * 0.25;
   return Math.round((mins / 60) * 100) / 100;
 }
