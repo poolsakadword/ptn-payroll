@@ -1245,6 +1245,11 @@ function openReviewIncidentModal(id) {
   if (revCompEl) revCompEl.disabled = lockPlanInputs;
   if (revInstEl) revInstEl.disabled = lockPlanInputs;
   if (revStartEl) revStartEl.disabled = lockPlanInputs;
+  document.querySelectorAll('.rev-inst-preset-btn').forEach(function(b) {
+    b.disabled = lockPlanInputs;
+    b.style.opacity = lockPlanInputs ? '0.5' : '1';
+    b.style.cursor = lockPlanInputs ? 'not-allowed' : 'pointer';
+  });
 
   var btnApprove = document.getElementById('btnRevApprove');
   var btnReject = document.getElementById('btnRevReject');
@@ -1269,6 +1274,13 @@ function openReviewIncidentModal(id) {
   }
 }
 
+function setReviewInstallmentsCount(n) {
+  var inp = document.getElementById('revIncInstallments');
+  if (!inp || inp.disabled) return;
+  inp.value = String(Math.min(60, Math.max(1, parseInt(n, 10) || 1)));
+  updateReviewSchedulePreview();
+}
+
 function updateReviewSchedulePreview() {
   var inc = cachedIncidents.find(function(i) { return i.id === activeReviewingIncidentId; });
   if (!inc) return;
@@ -1276,7 +1288,8 @@ function updateReviewSchedulePreview() {
   var totalDamage = Number(inc.total_incident_amount) || 0;
   var companyAbsorbed = Math.max(0, parseFloat(document.getElementById('revIncCompanyAbsorbed')?.value) || 0);
   var netStaffTotal = Math.max(0, totalDamage - companyAbsorbed);
-  var installments = parseInt(document.getElementById('revIncInstallments')?.value, 10) || 1;
+  var rawInstVal = parseInt(document.getElementById('revIncInstallments')?.value, 10);
+  var installments = (isNaN(rawInstVal) || rawInstVal < 1) ? 1 : Math.min(60, rawInstVal);
   var startPeriod = document.getElementById('revIncStartPeriod')?.value;
 
   var netDisplay = document.getElementById('revIncNetStaffAmount');
@@ -1350,8 +1363,10 @@ function updateReviewSchedulePreview() {
       return;
     }
 
-    // Generate period lines preview
+    // Generate period lines preview (matching backend satang rounding per installment)
     var futurePeriods = getThaiNextPeriodsList(startPeriod, installments);
+    var basePerEmpInst = Math.floor((perPersonTotal / installments) * 100) / 100;
+    var remPerEmp = perPersonTotal;
     tableContainer.innerHTML =
       '<table style="width:100%;border-collapse:collapse;font-size:11.5px">' +
         '<thead>' +
@@ -1364,12 +1379,15 @@ function updateReviewSchedulePreview() {
         '</thead>' +
         '<tbody>' +
           futurePeriods.map(function(p, idx) {
+            var amtPerPerson = (idx === installments - 1) ? (Math.round(remPerEmp * 100) / 100) : basePerEmpInst;
+            remPerEmp = Math.round((remPerEmp - amtPerPerson) * 100) / 100;
+            var totalRowAmt = Math.round(amtPerPerson * empCount * 100) / 100;
             return (
               '<tr style="border-bottom:1px solid #e2e8f0">' +
                 '<td style="padding:6px 10px;font-weight:700">' + (idx + 1) + ' / ' + installments + '</td>' +
                 '<td style="padding:6px 10px;font-weight:600;color:#1e3a8a"><i class="fa-solid fa-calendar-days" style="margin-right:4px"></i> ' + p + '</td>' +
-                '<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:700;color:#dc2626">฿' + perPersonPerInstallment.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
-                '<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:800;color:#b91c1c">฿' + (perPersonPerInstallment * empCount).toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
+                '<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:700;color:#dc2626">฿' + amtPerPerson.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
+                '<td style="padding:6px 10px;text-align:right;font-family:monospace;font-weight:800;color:#b91c1c">฿' + totalRowAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 }) + '</td>' +
               '</tr>'
             );
           }).join('') +
@@ -1387,7 +1405,12 @@ async function approveIncidentAction() {
 
   var inc = cachedIncidents.find(function(i) { return i.id === activeReviewingIncidentId; });
   var companyAbsorbed = Math.max(0, parseFloat(document.getElementById('revIncCompanyAbsorbed')?.value) || 0);
-  var installments = parseInt(document.getElementById('revIncInstallments')?.value, 10) || 1;
+  var rawInst = parseInt(document.getElementById('revIncInstallments')?.value, 10);
+  if (!rawInst || rawInst < 1 || rawInst > 60) {
+    Swal.fire('จำนวนงวดไม่ถูกต้อง', 'กรุณาระบุจำนวนงวดผ่อนชำระระหว่าง 1 ถึง 60 งวด', 'warning');
+    return;
+  }
+  var installments = rawInst;
   var startPeriod = document.getElementById('revIncStartPeriod')?.value;
 
   var confirmRes = await Swal.fire({

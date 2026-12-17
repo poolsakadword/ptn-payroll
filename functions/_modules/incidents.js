@@ -255,7 +255,7 @@ export const incidentHandlers = {
 
     const splitCount = involvedEmpIds.length;
     const splitAmount = Math.round((netEmployeeAmount / splitCount) * 100) / 100;
-    const installments = Math.max(1, parseInt(params.installments || 1, 10));
+    const installments = Math.min(60, Math.max(1, parseInt(params.installments || 1, 10) || 1));
     let startPeriod = params.startPeriod || getDefaultPeriod();
 
     const isAutoApprove = canApprove && (params.autoApprove === true || params.status === 'APPROVED');
@@ -369,7 +369,7 @@ export const incidentHandlers = {
     const totalAmount = Number(params.totalIncidentAmount !== undefined ? params.totalIncidentAmount : inc.total_incident_amount);
     const companyAbsorbed = Math.max(0, Number(params.companyAbsorbedAmount !== undefined ? params.companyAbsorbedAmount : inc.company_absorbed_amount));
     const netEmployeeAmount = Math.max(0, totalAmount - companyAbsorbed);
-    const installments = Math.max(1, parseInt(params.installments || 1, 10));
+    const installments = Math.min(60, Math.max(1, parseInt(params.installments || 1, 10) || 1));
     const startPeriod = params.startPeriod || getDefaultPeriod();
 
     let involvedEmpIds = Array.isArray(params.involvedEmpIds) ? params.involvedEmpIds.filter(Boolean) : [];

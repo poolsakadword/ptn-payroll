@@ -7749,17 +7749,15 @@
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <div>
-              <label style="font-size:11.5px;font-weight:700;color:#334155;display:block;margin-bottom:4px">แบ่งผ่อนชำระ (งวด) *</label>
-              <select id="revIncInstallments" onchange="updateReviewSchedulePreview()" class="form-control" style="font-size:12.5px;padding:7px 10px;border-radius:8px;border:1px solid #cbd5e1;width:100%;font-weight:700">
-                <option value="1">1 งวด (หักเต็มจำนวนงวดเดียว)</option>
-                <option value="2">2 งวด</option>
-                <option value="3">3 งวด</option>
-                <option value="4">4 งวด</option>
-                <option value="5">5 งวด</option>
-                <option value="6">6 งวด</option>
-                <option value="10">10 งวด</option>
-                <option value="12">12 งวด (1 ปี)</option>
-              </select>
+              <label style="font-size:11.5px;font-weight:700;color:#334155;display:block;margin-bottom:4px">แบ่งผ่อนชำระ (งวด) * <span style="font-weight:500;color:#64748b">(พิมพ์ 1–60 งวดได้)</span></label>
+              <input type="number" id="revIncInstallments" min="1" max="60" step="1" value="1" oninput="updateReviewSchedulePreview()" class="form-control" style="font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid #cbd5e1;width:100%;font-weight:800;color:#0f172a">
+              <div id="revIncInstallmentsPresets" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">
+                <button type="button" class="btn btn-xs rev-inst-preset-btn" onclick="setReviewInstallmentsCount(1)" style="font-size:10.5px;padding:2px 7px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:6px;font-weight:700;cursor:pointer">1 งวด</button>
+                <button type="button" class="btn btn-xs rev-inst-preset-btn" onclick="setReviewInstallmentsCount(2)" style="font-size:10.5px;padding:2px 7px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:6px;font-weight:700;cursor:pointer">2 งวด</button>
+                <button type="button" class="btn btn-xs rev-inst-preset-btn" onclick="setReviewInstallmentsCount(3)" style="font-size:10.5px;padding:2px 7px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:6px;font-weight:700;cursor:pointer">3 งวด</button>
+                <button type="button" class="btn btn-xs rev-inst-preset-btn" onclick="setReviewInstallmentsCount(6)" style="font-size:10.5px;padding:2px 7px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:6px;font-weight:700;cursor:pointer">6 งวด</button>
+                <button type="button" class="btn btn-xs rev-inst-preset-btn" onclick="setReviewInstallmentsCount(12)" style="font-size:10.5px;padding:2px 7px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:6px;font-weight:700;cursor:pointer">12 งวด</button>
+              </div>
             </div>
 
             <div>
@@ -7872,17 +7870,17 @@
     <div class="ins-actions-footer" id="ifeFooter" style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#f8fafc;border-top:1px solid #e2e8f0"></div>
   </aside>
 
-  <script src="js/config.js?v=11.26"></script>
-  <script src="js/modules/core.js?v=11.26"></script>
-  <script src="js/modules/auth.js?v=11.26"></script>
-  <script src="js/modules/branches-holidays.js?v=11.26"></script>
-  <script src="js/modules/payroll.js?v=11.26"></script>
-  <script src="js/modules/employees.js?v=11.26"></script>
-  <script src="js/modules/attendance.js?v=11.26"></script>
-  <script src="js/modules/documents.js?v=11.26"></script>
-  <script src="js/modules/ai-backup.js?v=11.26"></script>
-  <script src="js/modules/notifications.js?v=11.26"></script>
-  <script src="js/modules/incidents.js?v=11.26"></script>
-  <script src="js/app.js?v=11.26"></script>
+  <script src="js/config.js?v=11.27"></script>
+  <script src="js/modules/core.js?v=11.27"></script>
+  <script src="js/modules/auth.js?v=11.27"></script>
+  <script src="js/modules/branches-holidays.js?v=11.27"></script>
+  <script src="js/modules/payroll.js?v=11.27"></script>
+  <script src="js/modules/employees.js?v=11.27"></script>
+  <script src="js/modules/attendance.js?v=11.27"></script>
+  <script src="js/modules/documents.js?v=11.27"></script>
+  <script src="js/modules/ai-backup.js?v=11.27"></script>
+  <script src="js/modules/notifications.js?v=11.27"></script>
+  <script src="js/modules/incidents.js?v=11.27"></script>
+  <script src="js/app.js?v=11.27"></script>
 </body>
 </html>
