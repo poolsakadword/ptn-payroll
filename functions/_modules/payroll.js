@@ -380,7 +380,7 @@ export const payrollHandlers = {
         signatoryTitle: 'ผู้จัดการฝ่ายทรัพยากรบุคคล',
         signatoryNameEn: 'Ms. Praphassorn Kiatdamrong',
         signatoryTitleEn: 'HR Manager',
-        employerSsoId: '10-1234567-8',
+        employerSsoId: '',
         companyBranch: '00000'
       };
       let isClosed = false;

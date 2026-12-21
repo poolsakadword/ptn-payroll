@@ -1641,10 +1641,10 @@ function exportPnd1TextFile() {
 // ------------------------------------------------------------------------------
 function renderSsoSummary() {
   var list = State.payrollList || [];
-  var ssoAcc = State.company.employerSsoId || '10-1234567-8';
+  var ssoAcc = (State.company.employerSsoId || '').trim();
   var branch = State.company.companyBranch || '0000';
 
-  if (document.getElementById('ssoEmployerDisplay')) document.getElementById('ssoEmployerDisplay').textContent = ssoAcc;
+  if (document.getElementById('ssoEmployerDisplay')) document.getElementById('ssoEmployerDisplay').textContent = ssoAcc || 'ยังไม่ได้ตั้งค่า';
   if (document.getElementById('ssoBranchDisplay')) document.getElementById('ssoBranchDisplay').textContent = branch;
 
   var count = 0;
@@ -1704,7 +1704,11 @@ function exportSso1_10TextFile() {
     return;
   }
 
-  var ssoAcc = State.company.employerSsoId || '10-1234567-8';
+  var ssoAcc = (State.company.employerSsoId || '').trim();
+  if (!ssoAcc) {
+    showToast('กรุณาระบุเลขที่บัญชีนายจ้างประกันสังคมในเมนูตั้งค่าบริษัทก่อนส่งออกไฟล์ สปส.1-10', 'warning');
+    return;
+  }
   var branch = State.company.companyBranch || '0000';
   var d = new Date();
   var ssoPeriod = String(d.getMonth()+1).padStart(2,'0') + (d.getFullYear() + 543);
