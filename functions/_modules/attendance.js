@@ -171,7 +171,16 @@ export function categorizeLeaveType(leaveType, medicalCertUrl) {
   const rawUpper = raw.toUpperCase();
   const rawLower = raw.toLowerCase();
 
-  // 1. Sick with Medical Certificate
+  // 1. Sick without Medical Certificate (check BEFORE 'มีใบ' because 'ไม่มีใบ' contains 'มีใบ'!)
+  if (
+    rawUpper === 'SICK_NO_CERT' ||
+    rawLower.includes('ไม่มีใบ') ||
+    rawLower.includes('no_cert')
+  ) {
+    return 'SICK_NO_CERT';
+  }
+
+  // 2. Sick with Medical Certificate
   if (
     rawUpper === 'SICK_WITH_CERT' ||
     rawLower.includes('มีใบ') ||
@@ -181,14 +190,8 @@ export function categorizeLeaveType(leaveType, medicalCertUrl) {
     return 'SICK_WITH_CERT';
   }
 
-  // 2. Sick without Medical Certificate
-  if (
-    rawUpper === 'SICK_NO_CERT' ||
-    rawLower.includes('ไม่มีใบ') ||
-    rawLower.includes('no_cert') ||
-    rawUpper === 'SICK' ||
-    rawLower === 'ลาป่วย'
-  ) {
+  // 3. Generic Sick without certificate URL defaults to SICK_NO_CERT
+  if (rawUpper === 'SICK' || rawLower === 'ลาป่วย') {
     return 'SICK_NO_CERT';
   }
 
