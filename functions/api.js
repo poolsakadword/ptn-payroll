@@ -86,7 +86,7 @@ export async function onRequest(context) {
       token = params.token;
     }
     if (token && action !== 'checkLogin') {
-      const session = await verifySessionToken(token);
+      const session = await verifySessionToken(token, env);
       if (session) {
         const activeUser = await validateActiveUserSession(db, session);
         if (!activeUser.valid) {

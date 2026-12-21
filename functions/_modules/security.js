@@ -124,9 +124,13 @@ export function bytesToBase64Url(bytes) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-const JWT_SESSION_SECRET = 'PTN_SECRET_KEY_PAYROLL_2026_ENTERPRISE_HMAC';
+const JWT_SESSION_SECRET_FALLBACK = 'PTN_SECRET_KEY_PAYROLL_2026_ENTERPRISE_HMAC';
 
-export async function generateSessionToken(username, role, passwordHash = '') {
+function getJwtSecret(env) {
+  return (env && env.JWT_SESSION_SECRET) ? String(env.JWT_SESSION_SECRET) : JWT_SESSION_SECRET_FALLBACK;
+}
+
+export async function generateSessionToken(username, role, passwordHash = '', env = null) {
   const pfp = passwordHash ? (await sha256Hex(String(passwordHash))).substring(0, 10) : '';
   const payloadObj = {
     u: username,
@@ -136,16 +140,16 @@ export async function generateSessionToken(username, role, passwordHash = '') {
   if (pfp) payloadObj.p = pfp;
   const payload = JSON.stringify(payloadObj);
   const b64Payload = btoa(unescape(encodeURIComponent(payload)));
-  const sig = await sha256Hex(b64Payload + ':' + JWT_SESSION_SECRET);
+  const sig = await sha256Hex(b64Payload + ':' + getJwtSecret(env));
   return `${b64Payload}.${sig}`;
 }
 
-export async function verifySessionToken(token) {
+export async function verifySessionToken(token, env = null) {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [b64Payload, sig] = parts;
-  const expectedSig = await sha256Hex(b64Payload + ':' + JWT_SESSION_SECRET);
+  const expectedSig = await sha256Hex(b64Payload + ':' + getJwtSecret(env));
   if (sig !== expectedSig) return null;
   try {
     const payload = JSON.parse(decodeURIComponent(escape(atob(b64Payload))));

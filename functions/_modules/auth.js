@@ -8,7 +8,7 @@ import {
 } from './security.js';
 
 export const authHandlers = {
-  checkLogin: async (db, params) => {
+  checkLogin: async (db, params, _period, env) => {
       const u = String(params.username || '').trim().toLowerCase();
       const p = String(params.password || '').trim();
       if (!u || !p) return { success: false, message: 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน' };
@@ -39,13 +39,13 @@ export const authHandlers = {
         if (userRow.username === 'admin' || userRow.role === 'Admin / HR' || userRow.role === 'Admin') {
           perms = ['all'];
         }
-        const sessionToken = await generateSessionToken(userRow.username, userRow.role || 'User', activePassHash);
+        const sessionToken = await generateSessionToken(userRow.username, userRow.role || 'User', activePassHash, env);
         return { success: true, username: userRow.username, role: userRow.role || 'User', permissions: perms, token: sessionToken };
       }
       return { success: false, message: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง' };
   },
 
-  saveUser: async (db, params) => {
+  saveUser: async (db, params, _period, env) => {
       const callerUser = params.currentUsername || params.username || '';
       const allowed = (await userHasPermission(db, callerUser, 'manage_users')) || (await isUserSuperAdmin(db, callerUser));
       if (!allowed) return { success: false, message: 'สิทธิ์ไม่เพียงพอ: บัญชีของคุณไม่ได้รับสิทธิ์จัดการผู้ใช้งาน' };
@@ -67,7 +67,7 @@ export const authHandlers = {
       await logSystemActivity(db, params.currentUsername || 'Admin', 'USER_SAVE', `บันทึก/แก้ไขผู้ใช้: ${u.username} (${u.role})`);
       let newToken = null;
       if (hashedPass && callerUser && String(u.username).trim().toLowerCase() === String(callerUser).trim().toLowerCase()) {
-        newToken = await generateSessionToken(u.username, u.role || 'User', hashedPass);
+        newToken = await generateSessionToken(u.username, u.role || 'User', hashedPass, env);
       }
       return { success: true, newToken, message: 'บันทึกผู้ใช้งานและกำหนดสิทธิ์เรียบร้อยแล้ว' };
   },
