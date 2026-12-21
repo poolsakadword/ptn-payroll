@@ -5,11 +5,12 @@ import { ensureBranchTables, ensurePushTables, logSystemActivity, executeBatch }
 import { isUserSuperAdmin, userHasPermission } from './security.js';
 
 export const backupHandlers = {
-  backupDatabase: async (db, params) => {
+  backupDatabase: async (db, params, _period, env) => {
     let period = params.period;
       const callerUser = params.currentUsername || params.username || '';
       let allowed = (await userHasPermission(db, callerUser, 'manage_backup')) || (await userHasPermission(db, callerUser, 'close_period')) || (await isUserSuperAdmin(db, callerUser));
-      if (params.cronSecret && params.cronSecret === 'PTN_SUPER_SECRET_CRON_KEY_2026') allowed = true;
+      const cronKey = env && env.CRON_SECRET;
+      if (cronKey && params.cronSecret && params.cronSecret === cronKey) allowed = true;
       if (!allowed) return { success: false, message: 'สิทธิ์ไม่เพียงพอ: บัญชีของคุณไม่ได้รับสิทธิ์สำรองข้อมูล' };
 
       await ensureBranchTables(db);
@@ -44,6 +45,15 @@ export const backupHandlers = {
       const attendance_settings = (await db.prepare('SELECT * FROM attendance_settings').all().catch(() => ({ results: [] }))).results || [];
       const company_holidays = (await db.prepare('SELECT * FROM company_holidays').all().catch(() => ({ results: [] }))).results || [];
 
+      // Incident deductions, schedules, warnings & salary history
+      const incident_deductions_sql = includePhotos
+        ? 'SELECT * FROM incident_deductions'
+        : 'SELECT id, incident_code, incident_date, branch_id, category, title, description, total_incident_amount, company_absorbed_amount, net_employee_amount, split_count, status, reporter_username, approver_username, approved_at, created_at FROM incident_deductions';
+      const incident_deductions = (await db.prepare(incident_deductions_sql).all().catch(() => ({ results: [] }))).results || [];
+      const incident_deduction_schedules = (await db.prepare('SELECT * FROM incident_deduction_schedules').all().catch(() => ({ results: [] }))).results || [];
+      const employee_warnings = (await db.prepare('SELECT * FROM employee_warnings').all().catch(() => ({ results: [] }))).results || [];
+      const salary_history = (await db.prepare('SELECT * FROM salary_history').all().catch(() => ({ results: [] }))).results || [];
+
       // Extract unique periods
       const periodsSet = new Set();
       monthly_inputs.forEach(i => { if (i.period) periodsSet.add(i.period); });
@@ -68,7 +78,11 @@ export const backupHandlers = {
           leaveRequestsCount: leave_requests.length,
           otRequestsCount: ot_requests.length,
           advanceRequestsCount: advance_requests.length,
-          holidaysCount: company_holidays.length
+          holidaysCount: company_holidays.length,
+          incidentDeductionsCount: incident_deductions.length,
+          incidentSchedulesCount: incident_deduction_schedules.length,
+          employeeWarningsCount: employee_warnings.length,
+          salaryHistoryCount: salary_history.length
         },
         data: {
           settings,
@@ -85,7 +99,11 @@ export const backupHandlers = {
           ot_requests,
           advance_requests,
           attendance_settings,
-          company_holidays
+          company_holidays,
+          incident_deductions,
+          incident_deduction_schedules,
+          employee_warnings,
+          salary_history
         }
       };
 
@@ -481,6 +499,103 @@ export const backupHandlers = {
         }
 
         restoredSummary.push('ข้อมูล PTN Time (ลงเวลา, ลา, โอที, เบิกฉุกเฉิน)');
+      }
+
+      // 9. Incident Deductions & Installment Schedules
+      if (opts.restoreIncidents !== false && Array.isArray(data.incident_deductions) && data.incident_deductions.length > 0) {
+        const stmts = [];
+        for (const inc of data.incident_deductions) {
+          if (inc.incident_date && inc.title) {
+            stmts.push(db.prepare(`
+              INSERT OR REPLACE INTO incident_deductions (
+                id, incident_code, incident_date, branch_id, category, title, description,
+                evidence_photo_url, total_incident_amount, company_absorbed_amount,
+                net_employee_amount, split_count, status, reporter_username,
+                approver_username, approved_at, created_at
+              )
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).bind(
+              inc.id || null, inc.incident_code || null, inc.incident_date, inc.branch_id || 'B01',
+              inc.category || 'OTHER', inc.title, inc.description || '',
+              inc.evidence_photo_url || null, Number(inc.total_incident_amount) || 0,
+              Number(inc.company_absorbed_amount) || 0, Number(inc.net_employee_amount) || 0,
+              Number(inc.split_count) || 1, inc.status || 'PENDING', inc.reporter_username || null,
+              inc.approver_username || null, inc.approved_at || null, inc.created_at || new Date().toISOString()
+            ));
+          }
+        }
+        await executeBatch(stmts);
+        restoredSummary.push(`รายการค่าเสียหาย/กู้ยืม ${stmts.length} รายการ`);
+      }
+
+      if (opts.restoreIncidents !== false && Array.isArray(data.incident_deduction_schedules) && data.incident_deduction_schedules.length > 0) {
+        const stmts = [];
+        for (const sc of data.incident_deduction_schedules) {
+          if (sc.incident_id && sc.emp_id && sc.target_period) {
+            stmts.push(db.prepare(`
+              INSERT OR REPLACE INTO incident_deduction_schedules (
+                id, incident_id, emp_id, target_period, installment_no,
+                total_installments, amount, status, created_at
+              )
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).bind(
+              sc.id || null, sc.incident_id, sc.emp_id, sc.target_period,
+              Number(sc.installment_no) || 1, Number(sc.total_installments) || 1,
+              Number(sc.amount) || 0, sc.status || 'SCHEDULED', sc.created_at || new Date().toISOString()
+            ));
+          }
+        }
+        await executeBatch(stmts);
+        restoredSummary.push(`งวดแบ่งชำระ ${stmts.length} งวด`);
+      }
+
+      // 10. Employee Warnings
+      if (opts.restoreWarnings !== false && Array.isArray(data.employee_warnings) && data.employee_warnings.length > 0) {
+        const stmts = [];
+        for (const w of data.employee_warnings) {
+          if (w.emp_id && w.warn_date) {
+            stmts.push(db.prepare(`
+              INSERT OR REPLACE INTO employee_warnings (
+                id, ref_code, emp_id, warn_date, incident_date, level, category,
+                signatory_name, signatory_title, witness_name, paper_html,
+                ack_status, ack_date, ack_note, created_by, created_at, updated_at
+              )
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).bind(
+              w.id || null, w.ref_code || '', w.emp_id, w.warn_date,
+              w.incident_date || w.warn_date, w.level || 'FIRST', w.category || 'ATTENDANCE',
+              w.signatory_name || '', w.signatory_title || '', w.witness_name || '',
+              w.paper_html || '', w.ack_status || 'PENDING_SIGN', w.ack_date || '',
+              w.ack_note || '', w.created_by || 'Admin',
+              w.created_at || new Date().toISOString(), w.updated_at || new Date().toISOString()
+            ));
+          }
+        }
+        await executeBatch(stmts);
+        restoredSummary.push(`ประวัติใบเตือน ${stmts.length} ฉบับ`);
+      }
+
+      // 11. Salary History
+      if (opts.restoreSalaryHistory !== false && Array.isArray(data.salary_history) && data.salary_history.length > 0) {
+        const stmts = [];
+        for (const sh of data.salary_history) {
+          if (sh.emp_id) {
+            stmts.push(db.prepare(`
+              INSERT OR REPLACE INTO salary_history (
+                id, emp_id, old_salary, new_salary, diff_amount,
+                diff_percent, change_type, changed_by, changed_at, note
+              )
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).bind(
+              sh.id || null, sh.emp_id, Number(sh.old_salary) || 0, Number(sh.new_salary) || 0,
+              Number(sh.diff_amount) || 0, Number(sh.diff_percent) || 0,
+              sh.change_type || 'ปรับฐานเงินเดือน', sh.changed_by || 'Admin',
+              sh.changed_at || new Date().toISOString(), sh.note || ''
+            ));
+          }
+        }
+        await executeBatch(stmts);
+        restoredSummary.push(`ประวัติปรับเงินเดือน ${stmts.length} รายการ`);
       }
 
       await logSystemActivity(db, params.username || 'Admin', 'RESTORE_DATABASE', `Restored: ${restoredSummary.join(', ')}`);
