@@ -3178,7 +3178,7 @@ function generateStandardA4PrintDoc(options) {
   var orientation = options.orientation || 'portrait';
   var isLandscape = (orientation === 'landscape');
   var compName = options.companyName || (State.company && State.company.companyName) || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด (PTN PHARMA CENTER CO., LTD.)';
-  var compTax = options.companyTaxId || (State.company && State.company.taxId) || '0105559876543';
+  var compTax = options.companyTaxId || (State.company && State.company.taxId) || '';
   var metaGridHtml = options.metaGridHtml || '';
   var contentHtml = options.contentHtml || '';
   var extraStyles = options.extraStyles || '';
@@ -3406,7 +3406,7 @@ async function printApprovalReportA4() {
   if (!data) return;
 
   var compName = State.company.companyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด (PTN PHARMA CENTER CO., LTD.)';
-  var compTax = State.company.taxId || '0105559876543';
+  var compTax = State.company.taxId || '';
 
   // Format Period string
   var periodDisplay = '';
@@ -3751,7 +3751,7 @@ function printIndividualAttendanceTimesheet() {
   var logs = _currentAttendanceLogs || [];
 
   var compName = State.company.companyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด (PTN PHARMA CENTER CO., LTD.)';
-  var compTax = State.company.taxId || '0105559876543';
+  var compTax = State.company.taxId || '';
   var periodStr = document.getElementById('attIndivPeriodBadge') ? document.getElementById('attIndivPeriodBadge').textContent.trim() : '';
 
   var printWin = window.open('', '_blank');
@@ -8455,7 +8455,7 @@ function generateSingleTimeCardSheetHtml(emp, dateList, logsMap, periodText, pag
   });
 
   var compName = (State.company && State.company.companyName) || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด';
-  var compTax = (State.company && State.company.taxId) || '0105559876543';
+  var compTax = (State.company && State.company.taxId) || '';
   var empCode = getEmpId(emp);
   var empFullName = getEmpFullName(emp) + (getEmpNickname(emp) ? ' (' + getEmpNickname(emp) + ')' : '');
   var empPos = getEmpPosition(emp) + ' / ' + getEmpDepartment(emp);

@@ -1572,7 +1572,7 @@ function renderEmpPrintModal() {
   if (!container) return;
 
   var compName = State.company.companyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด (PTN PHARMA CENTER CO., LTD.)';
-  var compTax = State.company.taxId || '0105559876543';
+  var compTax = State.company.taxId || '';
   var compAddr = State.company.address || '';
   var compPhone = State.company.phone || '';
 

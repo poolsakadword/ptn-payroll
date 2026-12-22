@@ -513,7 +513,7 @@ function printYearlySummary() {
   var yrSel = document.getElementById('histYearSelect');
   var yr = yrSel ? yrSel.value : 'ALL';
   var compName = State.company.companyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด (PTN PHARMA CENTER CO., LTD.)';
-  var compTax = State.company.taxId || '0105559876543';
+  var compTax = State.company.taxId || '';
   var count = currentYearlySummaryData ? currentYearlySummaryData.length : 0;
 
   var d = new Date();
@@ -547,7 +547,7 @@ function printHistoryReport() {
   var yrSel = document.getElementById('histYearSelect');
   var yr = yrSel ? yrSel.value : 'ALL';
   var compName = State.company.companyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด (PTN PHARMA CENTER CO., LTD.)';
-  var compTax = State.company.taxId || '0105559876543';
+  var compTax = State.company.taxId || '';
 
   var curEmp = (State.employees || []).find(function(e) { return e.empId === empId; }) || {};
   var empSummary = (curEmp.empId || empId) + ' - ' + (curEmp.fullName || '') + (curEmp.nickname ? ' (' + curEmp.nickname + ')' : '') + ' | แผนก: ' + (curEmp.department || '-') + ' / ' + (curEmp.position || '-');
@@ -1137,7 +1137,7 @@ function renderCertModalPaper(targetEmpId) {
 
   var compName = State.company.companyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด';
   var compAddress = State.company.address || '123/45 ถนนสุขุมวิท แขวงคลองเตย เขตคลองเตย กรุงเทพมหานคร 10110';
-  var compTaxId = State.company.taxId || '0105559876543';
+  var compTaxId = State.company.taxId || '';
   var compPhone = State.company.phone || '02-123-4567';
 
   // Base salary and extra regular allowances
@@ -1532,7 +1532,7 @@ function openPayslipFromDocCenter() {
 // ------------------------------------------------------------------------------
 function renderPnd1Summary() {
   var list = State.payrollList || [];
-  var compTax = State.company.taxId || '0105559876543';
+  var compTax = State.company.taxId || '';
   var branch = State.company.companyBranch || '00000';
 
   if (document.getElementById('pnd1PeriodDisplay')) {
@@ -1592,7 +1592,7 @@ function exportPnd1TextFile() {
     return;
   }
 
-  var compTax = State.company.taxId || '0105559876543';
+  var compTax = State.company.taxId || '';
   var branch = State.company.companyBranch || '00000';
   var count = 0, sumIncome = 0, sumTax = 0;
   var lines = [];
@@ -2211,7 +2211,7 @@ function renderContractModalPaper(targetEmpId) {
 
   var compName = State.company.companyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด';
   var compAddress = State.company.address || '123/45 ถนนสุขุมวิท แขวงคลองเตย เขตคลองเตย กรุงเทพมหานคร 10110';
-  var compTaxId = State.company.taxId || '0105559876543';
+  var compTaxId = State.company.taxId || '';
   var compPhone = State.company.phone || '02-123-4567';
 
   var cType = document.getElementById('modalContractType') ? document.getElementById('modalContractType').value : 'PROBATION';

@@ -365,7 +365,7 @@ export const employeeHandlers = {
 
       const compName = (await db.prepare('SELECT value FROM settings WHERE key = "CompanyName"').first())?.value || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด';
       const compAddr = (await db.prepare('SELECT value FROM settings WHERE key = "Address"').first())?.value || 'กรุงเทพมหานคร';
-      const compTax = (await db.prepare('SELECT value FROM settings WHERE key = "TaxId"').first())?.value || '0105557000000';
+      const compTax = (await db.prepare('SELECT value FROM settings WHERE key = "TaxId"').first())?.value || '';
 
       const calcs = (await db.prepare('SELECT * FROM payroll_calcs WHERE emp_id = ? ORDER BY period ASC').bind(empId).all()).results || [];
       const yearCalcs = year === 'ALL' ? calcs : calcs.filter(c => c.period && c.period.includes(year));

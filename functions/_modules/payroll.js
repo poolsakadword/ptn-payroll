@@ -375,7 +375,7 @@ export const payrollHandlers = {
         companyName: 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด',
         address: '123/45 ถนนสุขุมวิท แขวงคลองเตย เขตคลองเตย กรุงเทพมหานคร 10110',
         phone: '02-123-4567',
-        taxId: '0105559876543',
+        taxId: '',
         signatoryName: 'นางสาวประภัสสร เกียรติดำรง',
         signatoryTitle: 'ผู้จัดการฝ่ายทรัพยากรบุคคล',
         signatoryNameEn: 'Ms. Praphassorn Kiatdamrong',
