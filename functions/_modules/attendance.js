@@ -1873,6 +1873,10 @@ export const attendanceHandlers = {
 
       let minLeaveQueryDate = targetDate;
       let maxLeaveQueryDate = targetDate;
+      if (isIndividual && startDate && endDate) {
+        if (startDate < minLeaveQueryDate) minLeaveQueryDate = startDate;
+        if (endDate > maxLeaveQueryDate) maxLeaveQueryDate = endDate;
+      }
       for (const l of logsToday) {
         if (l.date) {
           if (l.date < minLeaveQueryDate) minLeaveQueryDate = l.date;
@@ -1889,7 +1893,8 @@ export const attendanceHandlers = {
         approvedLeavesOnDate,
         pendingCountRow,
         setRows,
-        targetHolidayRow
+        targetHolidayRow,
+        individualHolidayRows
       ] = await Promise.all([
         db.prepare('SELECT * FROM branches ORDER BY branch_id ASC').all().catch(() => ({ results: [] })),
         skipRequests
@@ -1898,7 +1903,10 @@ export const attendanceHandlers = {
         db.prepare(`SELECT lr.id, lr.emp_id, lr.leave_type, lr.start_date, lr.end_date, COALESCE(lr.days_count, 1) AS days_count, COALESCE(lr.time_slot, 'FULL') AS time_slot, lr.reason, lr.status, CASE WHEN lr.medical_cert_url IS NOT NULL AND lr.medical_cert_url != '' THEN 1 ELSE 0 END AS has_medical_cert, e.full_name, e.nickname, e.phone FROM leave_requests lr LEFT JOIN employees e ON lr.emp_id = e.emp_id WHERE UPPER(TRIM(lr.status)) IN ('APPROVED', 'PENDING') AND substr(lr.start_date, 1, 10) <= ? AND substr(lr.end_date, 1, 10) >= ?`).bind(maxLeaveQueryDate, minLeaveQueryDate).all().catch(() => ({ results: [] })),
         db.prepare(`SELECT (SELECT COUNT(*) FROM leave_requests WHERE status = 'PENDING') + (SELECT COUNT(*) FROM ot_requests WHERE status = 'PENDING' AND (COALESCE(reason, '') NOT LIKE '%OT งานเสร็จประจำวัน%' AND COALESCE(reason, '') NOT LIKE '%(Admin ปรับปรุงเวลา)%' AND COALESCE(reason, '') NOT LIKE '%(HR ลงเวลาแทน)%')) + (SELECT COUNT(*) FROM advance_requests WHERE status = 'PENDING') as total_pending`).first().catch(() => ({ total_pending: 0 })),
         db.prepare('SELECT key, value FROM attendance_settings').all().catch(() => ({ results: [] })),
-        db.prepare('SELECT holiday_name, holiday_type FROM company_holidays WHERE date = ?').bind(targetDate).first().catch(() => null)
+        db.prepare('SELECT holiday_name, holiday_type FROM company_holidays WHERE date = ?').bind(targetDate).first().catch(() => null),
+        (isIndividual && startDate && endDate)
+          ? db.prepare('SELECT date, holiday_name, holiday_type FROM company_holidays WHERE date BETWEEN ? AND ? ORDER BY date ASC').bind(startDate, endDate).all().catch(() => ({ results: [] }))
+          : Promise.resolve({ results: [] })
       ]);
 
       const branches = branchRows.results || [];
@@ -2177,6 +2185,12 @@ export const attendanceHandlers = {
         selectedEmp,
         selectedEmpInfo: selectedEmp,
         empSummary,
+        individualLeaves: (isIndividual && selectedEmp)
+          ? (approvedLeavesOnDate.results || []).filter(lr => String(lr.emp_id || '').trim() === String(selectedEmp.emp_id || '').trim())
+          : [],
+        individualHolidays: (isIndividual && individualHolidayRows && individualHolidayRows.results)
+          ? individualHolidayRows.results
+          : [],
         employeeList,
         logsToday,
         pendingLeaves,

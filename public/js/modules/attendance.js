@@ -1245,6 +1245,10 @@ function loadTimeAttendanceDashboard(opts) {
       _currentAttendanceEmpSummary = r.empSummary || null;
       _currentAttendanceIsIndividual = Boolean(r.isIndividualView || (_currentAttendanceEmpId && _currentAttendanceEmpId !== 'ALL'));
       _currentAttendanceSelectedEmpInfo = r.selectedEmpInfo || r.selectedEmp || _currentAttendanceSelectedEmpInfo || null;
+      window._currentIndividualLeaves = r.individualLeaves || [];
+      window._currentIndividualHolidays = r.individualHolidays || [];
+      window._currentIndividualRangeStart = r.startDate || '';
+      window._currentIndividualRangeEnd = r.endDate || '';
 
       if (_currentAttendanceSelectedEmpInfo) {
         if (!_currentAttendanceSelectedEmpInfo.name && _currentAttendanceSelectedEmpInfo.full_name) {
@@ -2698,6 +2702,8 @@ function renderTimeAttendanceTodayLogs(logs, isIndividual) {
   var paginationBar = document.getElementById('attLogsPaginationBar');
   var dateMode = (document.getElementById('attFilterDateMode') && document.getElementById('attFilterDateMode').value) || _currentAttendanceDateMode || 'SINGLE';
   var isDailyMode = (!isIndiv && dateMode === 'SINGLE');
+  var isIndivRangeMode = Boolean(isIndiv && window._currentIndividualRangeStart && window._currentIndividualRangeEnd);
+  var showFilterBar = (isDailyMode || isIndivRangeMode);
 
   var branchFilter = (document.getElementById('attFilterBranch') && document.getElementById('attFilterBranch').value) || 'ALL';
 
@@ -2724,13 +2730,95 @@ function renderTimeAttendanceTodayLogs(logs, isIndividual) {
     });
   }
 
-  if (isDailyMode && filterBar) {
+  // Build leave / absent rows for individual range view (month / cutoff / date range)
+  var indivNonWorkList = [];
+  if (isIndivRangeMode) {
+    var clockedDatesSet = new Set();
+    filteredLogs.forEach(function(l) {
+      if (l.date) clockedDatesSet.add(String(l.date).substring(0, 10));
+    });
+    var indivHolidayMap = {};
+    (window._currentIndividualHolidays || []).forEach(function(h) {
+      if (h.date) indivHolidayMap[String(h.date).substring(0, 10)] = h;
+    });
+    var indivLeaves = window._currentIndividualLeaves || [];
+    var selEmp = _currentAttendanceSelectedEmpInfo || {};
+    var empJoinDate = String(selEmp.join_date || selEmp.joinDate || '').substring(0, 10);
+    var empResignDate = String(selEmp.resign_date || selEmp.resignDate || '').substring(0, 10);
+    var empBranchObj = (State.branches || []).find(function(b) { return b.branch_id === (selEmp.branch_id || selEmp.branchId); });
+    var empBranchName = (empBranchObj && empBranchObj.branch_name) || selEmp.branch_name || selEmp.branch_id || 'สำนักงานใหญ่';
+
+    var curDate = new Date(window._currentIndividualRangeStart + 'T00:00:00');
+    var endCapStr = window._currentIndividualRangeEnd < bangkokToday ? window._currentIndividualRangeEnd : bangkokToday;
+    var endDateObj = new Date(endCapStr + 'T00:00:00');
+    var safetyCount = 0;
+    while (curDate <= endDateObj && safetyCount < 400) {
+      safetyCount++;
+      var yStr = curDate.getFullYear();
+      var mStr = String(curDate.getMonth() + 1).padStart(2, '0');
+      var dNumStr = String(curDate.getDate()).padStart(2, '0');
+      var dStr = yStr + '-' + mStr + '-' + dNumStr;
+      var dow = curDate.getDay();
+      curDate.setDate(curDate.getDate() + 1);
+
+      if (clockedDatesSet.has(dStr)) continue;
+      if (dow === 0) continue; // Skip Sundays
+      if (indivHolidayMap[dStr]) continue; // Skip company holidays
+      if (empJoinDate && dStr < empJoinDate) continue;
+      if (empResignDate && dStr > empResignDate) continue;
+
+      var matchedLeave = indivLeaves.find(function(lr) {
+        var sD = String(lr.start_date || '').substring(0, 10);
+        var eD = String(lr.end_date || '').substring(0, 10);
+        return dStr >= sD && dStr <= eD;
+      });
+      if (matchedLeave) {
+        indivNonWorkList.push({
+          hasLeave: true,
+          date: dStr,
+          empId: selEmp.emp_id || selEmp.empId || _currentAttendanceEmpId,
+          name: selEmp.full_name || selEmp.name || '',
+          nickname: selEmp.nickname || '',
+          position: selEmp.position || '-',
+          dept: selEmp.department || selEmp.dept || '-',
+          branchId: selEmp.branch_id || selEmp.branchId || 'B01',
+          branchName: empBranchName,
+          phone: selEmp.phone || '',
+          leaveId: matchedLeave.id,
+          leaveType: matchedLeave.leave_type || 'ลางาน',
+          leaveDays: matchedLeave.days_count || 1,
+          leaveSlot: matchedLeave.time_slot || 'FULL',
+          leaveReason: matchedLeave.reason || '',
+          leaveStatus: matchedLeave.status || 'APPROVED',
+          hasMedicalCert: Boolean(matchedLeave.has_medical_cert)
+        });
+      } else if (dStr < bangkokToday) {
+        indivNonWorkList.push({
+          hasLeave: false,
+          statusType: 'ABSENT',
+          date: dStr,
+          empId: selEmp.emp_id || selEmp.empId || _currentAttendanceEmpId,
+          name: selEmp.full_name || selEmp.name || '',
+          nickname: selEmp.nickname || '',
+          position: selEmp.position || '-',
+          dept: selEmp.department || selEmp.dept || '-',
+          branchId: selEmp.branch_id || selEmp.branchId || 'B01',
+          branchName: empBranchName,
+          phone: selEmp.phone || ''
+        });
+      }
+    }
+  }
+
+  var activeNonWorkList = isDailyMode ? notClockedInList : (isIndivRangeMode ? indivNonWorkList : []);
+
+  if (showFilterBar && filterBar) {
     filterBar.style.display = 'flex';
     var cntPresent = filteredLogs.length;
     var cntLate = filteredLogs.filter(function(l) { return (Number(l.late_minutes) || 0) > 0; }).length;
-    var cntLeave = notClockedInList.filter(function(x) { return x.hasLeave; }).length;
-    var cntAbsent = notClockedInList.filter(function(x) { return !x.hasLeave; }).length;
-    var cntAll = cntPresent + notClockedInList.length;
+    var cntLeave = activeNonWorkList.filter(function(x) { return x.hasLeave; }).length;
+    var cntAbsent = activeNonWorkList.filter(function(x) { return !x.hasLeave; }).length;
+    var cntAll = cntPresent + activeNonWorkList.length;
 
     var elAll = document.getElementById('txtAttCountAll');
     var elPresent = document.getElementById('txtAttCountPresent');
@@ -2753,7 +2841,7 @@ function renderTimeAttendanceTodayLogs(logs, isIndividual) {
   filteredLogs.forEach(function(l) {
     var isLate = (Number(l.late_minutes) || 0) > 0;
     var itemType = isLate ? 'LATE' : 'PRESENT';
-    if (isDailyMode) {
+    if (showFilterBar) {
       if (_currentAttendanceTableFilter === 'ALL' ||
           _currentAttendanceTableFilter === 'PRESENT' ||
           (_currentAttendanceTableFilter === 'LATE' && isLate) ||
@@ -2765,9 +2853,9 @@ function renderTimeAttendanceTodayLogs(logs, isIndividual) {
     }
   });
 
-  // 2. Unclocked / On Leave / Absent employees (only in daily view)
-  if (isDailyMode) {
-    notClockedInList.forEach(function(u) {
+  // 2. Unclocked / On Leave / Absent rows (daily view AND individual range view)
+  if (showFilterBar) {
+    activeNonWorkList.forEach(function(u) {
       if (u.hasLeave) {
         if (_currentAttendanceTableFilter === 'ALL' || _currentAttendanceTableFilter === 'LEAVE') {
           itemsToRender.push({ kind: 'LEAVE', data: u, itemType: 'LEAVE' });
@@ -2777,6 +2865,16 @@ function renderTimeAttendanceTodayLogs(logs, isIndividual) {
           itemsToRender.push({ kind: 'ABSENT', data: u, itemType: 'ABSENT' });
         }
       }
+    });
+  }
+
+  // Sort by date descending when viewing individual range (newest first)
+  if (isIndivRangeMode) {
+    itemsToRender.sort(function(a, b) {
+      var da = String((a.data && a.data.date) || '').substring(0, 10);
+      var db = String((b.data && b.data.date) || '').substring(0, 10);
+      if (db !== da) return db.localeCompare(da);
+      return 0;
     });
   }
 
@@ -2804,6 +2902,22 @@ function renderTimeAttendanceTodayLogs(logs, isIndividual) {
   var html = '';
   var rowIdx = startIdx + 1;
   var filterDateVal = (document.getElementById('attFilterDate') && document.getElementById('attFilterDate').value) || bangkokToday;
+
+  var formatAttDateColHtml = function(dateStr) {
+    var safeDate = dateStr ? String(dateStr).substring(0, 10) : '';
+    var dObj = safeDate ? new Date(safeDate + 'T00:00:00') : null;
+    var dayName = (dObj && !isNaN(dObj.getDay())) ? thaiDays[dObj.getDay()] : '';
+    var dayBadge = '';
+    if (dObj && dObj.getDay() === 0) {
+      dayBadge = '<span style="background:#fee2e2;color:#b91c1c;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:700">อาทิตย์</span>';
+    } else if (dayName) {
+      dayBadge = '<span style="background:#f1f5f9;color:#475569;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:600">' + dayName + '</span>';
+    }
+    return '<td class="text-center" style="font-size:11.5px;font-weight:700;color:#1e3a8a;white-space:nowrap;padding:4px">' +
+      '<div>' + (safeDate || '-') + '</div>' +
+      (dayBadge ? ('<div style="margin-top:2px">' + dayBadge + '</div>') : '') +
+    '</td>';
+  };
 
   pagedItems.forEach(function(item) {
     if (item.kind === 'LOG') {
@@ -2973,7 +3087,7 @@ function renderTimeAttendanceTodayLogs(logs, isIndividual) {
       html += '<tr style="background:#f8fafc;border-left:3px solid #3b82f6">' +
         '<td class="text-center" style="padding:4px"><span style="color:#cbd5e1;font-size:11px">-</span></td>' +
         '<td class="text-center font-bold" style="color:#64748b">' + (rowIdx++) + '</td>' +
-        (isIndiv ? dateColHtml : '') +
+        (isIndiv ? formatAttDateColHtml(u.date || filterDateVal) : '') +
         '<td class="text-center" style="padding:4px">' + certPreviewHtml + '</td>' +
         '<td class="text-center" style="padding:4px"><span style="color:#94a3b8;font-size:11px">-</span></td>' +
         '<td class="font-bold" style="color:#1d4ed8;cursor:pointer" onclick="openLeaveDetailModal(' + u.leaveId + ', \'' + esc(u.empId) + '\')">' + (u.empId || '-') + '</td>' +
@@ -3030,7 +3144,7 @@ function renderTimeAttendanceTodayLogs(logs, isIndividual) {
       html += '<tr style="background:' + (isAbsentPast ? '#fff5f5' : '#ffffff') + ';' + rowBorder + '">' +
         '<td class="text-center" style="padding:4px"><span style="color:#cbd5e1;font-size:11px">-</span></td>' +
         '<td class="text-center font-bold" style="color:#64748b">' + (rowIdx++) + '</td>' +
-        (isIndiv ? dateColHtml : '') +
+        (isIndiv ? formatAttDateColHtml(a.date || filterDateVal) : '') +
         '<td class="text-center" style="padding:4px">' + iconHtml + '</td>' +
         '<td class="text-center" style="padding:4px"><span style="color:#94a3b8;font-size:11px">-</span></td>' +
         '<td class="font-bold" style="' + (isAbsentPast ? 'color:#b91c1c;' : 'color:#64748b;') + '">' + (a.empId || '-') + '</td>' +
