@@ -1678,6 +1678,18 @@ export const attendanceHandlers = {
         cutoffInfo = await getCutoffDatesForPeriod(db, filterPeriod);
       }
 
+      let resolvedStartDate = startDate;
+      let resolvedEndDate = endDate;
+      if (dateMode === 'PERIOD' && cutoffInfo && cutoffInfo.startDate && cutoffInfo.endDate) {
+        resolvedStartDate = cutoffInfo.startDate;
+        resolvedEndDate = cutoffInfo.endDate;
+      } else if (dateMode === 'MONTH' && /^\d{4}-\d{2}$/.test(filterMonth)) {
+        const [my, mm] = filterMonth.split('-').map(Number);
+        const lastDay = new Date(my, mm, 0).getDate();
+        resolvedStartDate = `${filterMonth}-01`;
+        resolvedEndDate = `${filterMonth}-${String(lastDay).padStart(2, '0')}`;
+      }
+
       // 1.0 Employees list for search & selector (include resigned employees so history & period logs can be inspected)
       const isCallerSuper = (await isUserSuperAdmin(db, callerUser));
       let empRowsSql = `
@@ -1873,9 +1885,9 @@ export const attendanceHandlers = {
 
       let minLeaveQueryDate = targetDate;
       let maxLeaveQueryDate = targetDate;
-      if (isIndividual && startDate && endDate) {
-        if (startDate < minLeaveQueryDate) minLeaveQueryDate = startDate;
-        if (endDate > maxLeaveQueryDate) maxLeaveQueryDate = endDate;
+      if (isIndividual && resolvedStartDate && resolvedEndDate) {
+        if (resolvedStartDate < minLeaveQueryDate) minLeaveQueryDate = resolvedStartDate;
+        if (resolvedEndDate > maxLeaveQueryDate) maxLeaveQueryDate = resolvedEndDate;
       }
       for (const l of logsToday) {
         if (l.date) {
@@ -1904,8 +1916,8 @@ export const attendanceHandlers = {
         db.prepare(`SELECT (SELECT COUNT(*) FROM leave_requests WHERE status = 'PENDING') + (SELECT COUNT(*) FROM ot_requests WHERE status = 'PENDING' AND (COALESCE(reason, '') NOT LIKE '%OT งานเสร็จประจำวัน%' AND COALESCE(reason, '') NOT LIKE '%(Admin ปรับปรุงเวลา)%' AND COALESCE(reason, '') NOT LIKE '%(HR ลงเวลาแทน)%')) + (SELECT COUNT(*) FROM advance_requests WHERE status = 'PENDING') as total_pending`).first().catch(() => ({ total_pending: 0 })),
         db.prepare('SELECT key, value FROM attendance_settings').all().catch(() => ({ results: [] })),
         db.prepare('SELECT holiday_name, holiday_type FROM company_holidays WHERE date = ?').bind(targetDate).first().catch(() => null),
-        (isIndividual && startDate && endDate)
-          ? db.prepare('SELECT date, holiday_name, holiday_type FROM company_holidays WHERE date BETWEEN ? AND ? ORDER BY date ASC').bind(startDate, endDate).all().catch(() => ({ results: [] }))
+        (isIndividual && resolvedStartDate && resolvedEndDate)
+          ? db.prepare('SELECT date, holiday_name, holiday_type FROM company_holidays WHERE date BETWEEN ? AND ? ORDER BY date ASC').bind(resolvedStartDate, resolvedEndDate).all().catch(() => ({ results: [] }))
           : Promise.resolve({ results: [] })
       ]);
 
@@ -2179,8 +2191,8 @@ export const attendanceHandlers = {
         dateDisplay,
         dateMode,
         filterMonth,
-        startDate,
-        endDate,
+        startDate: resolvedStartDate,
+        endDate: resolvedEndDate,
         isIndividualView: isIndividual,
         selectedEmp,
         selectedEmpInfo: selectedEmp,
