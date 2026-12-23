@@ -8299,9 +8299,15 @@ function generateSingleTimeCardSheetHtml(emp, dateList, logsMap, periodText, pag
         totalLateMinutes += lateM;
       }
 
-      var in1 = l.clock_in ? l.clock_in.substring(0, 5) : '-';
+      var isAfternoonOnlyStart = Boolean(
+        l.clock_in &&
+        !l.break_out &&
+        !l.break_in &&
+        l.clock_in.substring(0, 5) >= '12:30'
+      );
+      var in1 = isAfternoonOnlyStart ? '-' : (l.clock_in ? l.clock_in.substring(0, 5) : '-');
       var out1 = l.break_out ? l.break_out.substring(0, 5) : '-';
-      var in2 = l.break_in ? l.break_in.substring(0, 5) : '-';
+      var in2 = isAfternoonOnlyStart ? l.clock_in.substring(0, 5) : (l.break_in ? l.break_in.substring(0, 5) : '-');
       var out2 = l.clock_out ? l.clock_out.substring(0, 5) : '-';
 
       var otStart = (otH > 0 && l.ot_start) ? l.ot_start.substring(0, 5) : (otH > 0 ? 'OT' : '-');
@@ -8340,6 +8346,7 @@ function generateSingleTimeCardSheetHtml(emp, dateList, logsMap, periodText, pag
 
       var lateCellStyle = lateM > 0 ? 'color:#b91c1c;font-weight:700;background:#fee2e2;' : 'color:#64748b;';
       var in1Color = lateM > 0 ? '#dc2626' : '#1d4ed8';
+      var in2Style = isAfternoonOnlyStart ? ('font-weight:700;color:' + in1Color) : 'color:#475569';
       var rowBg = isHoliday ? 'background:#fef3c7;' : (matchingLeave ? 'background:#f5f3ff;' : (dayAdvances.length > 0 ? 'background:#fef9c3;border-left:3px solid #eab308;' : (isSunday ? 'background:#fff1f2;' : (idx % 2 === 1 ? 'background:#faf5ea;' : ''))));
 
       rowsHtml += '<tr style="height:20px;' + rowBg + '">' +
@@ -8348,7 +8355,7 @@ function generateSingleTimeCardSheetHtml(emp, dateList, logsMap, periodText, pag
         '<td style="' + (isSunday ? 'color:#b91c1c;font-weight:700;' : (isHoliday ? 'color:#b45309;font-weight:700;' : (matchingLeave ? 'color:#6d28d9;font-weight:700;' : (dayAdvances.length > 0 ? 'color:#854d0e;font-weight:700;' : '')))) + '">' + dayName + '</td>' +
         '<td class="font-digital" style="font-weight:700;color:' + in1Color + '">' + in1 + '</td>' +
         '<td class="font-digital" style="color:#475569">' + out1 + '</td>' +
-        '<td class="font-digital" style="color:#475569">' + in2 + '</td>' +
+        '<td class="font-digital" style="' + in2Style + '">' + in2 + '</td>' +
         '<td class="font-digital" style="font-weight:700;color:#991b1b">' + out2 + '</td>' +
         '<td class="font-digital" style="color:#78350f">' + otStart + '</td>' +
         '<td class="font-digital" style="color:#78350f">' + otEnd + '</td>' +
