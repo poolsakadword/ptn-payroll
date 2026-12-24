@@ -141,6 +141,9 @@
         <button type="button" class="nav-tab-btn" id="navBtn-company" onclick="switchTab('company')" title="ข้อมูลและการตั้งค่าบริษัท">
           <i class="fa-solid fa-building"></i> ข้อมูลบริษัท
         </button>
+        <button type="button" class="nav-tab-btn" id="navBtn-storage" onclick="switchTab('storage')" title="จัดการพื้นที่เก็บข้อมูลรูปภาพ (Cloudflare R2)">
+          <i class="fa-solid fa-hard-drive"></i> พื้นที่รูปภาพ
+        </button>
         <button type="button" class="nav-tab-btn" id="navBtn-users" onclick="switchTab('users')" title="จัดการผู้ใช้งานระบบ">
           <i class="fa-solid fa-user-gear"></i> ผู้ใช้งาน
         </button>
@@ -3713,27 +3716,6 @@
               </div>
             </div>
 
-            <!-- Photo Retention Policy Card (Cloudflare R2 & 24 Months Cleanup) -->
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;gap:16px">
-              <div>
-                <div style="font-weight:700;color:#166534;margin-bottom:4px;display:flex;align-items:center;gap:8px">
-                  <i class="fa-solid fa-images" style="color:#16a34a;font-size:18px"></i> 
-                  นโยบายการจัดเก็บรูปถ่ายและล้างข้อมูลเก่า (Retention Policy - 24 เดือน)
-                </div>
-                <div style="font-size:12px;color:#15803d;line-height:1.4">
-                  จัดเก็บรูปถ่ายด้วย Cloudflare R2 Object Storage และมีนโยบายล้างเฉพาะรูปถ่ายสแกนเวลาเข้า-ออกงานที่เก่าเกิน 24 เดือน (2 ปี) อัตโนมัติ เพื่อป้องกันฐานข้อมูลบวม โดยประวัติเวลาและยอดเงินเดือนยังคงอยู่ครบถ้วน 100%
-                </div>
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
-                <button type="button" class="btn btn-primary" onclick="triggerMigratePhotosToR2()" style="white-space:nowrap;padding:10px 16px;font-weight:700;background:#0284c7;border-color:#0284c7">
-                  <i class="fa-solid fa-cloud-arrow-up"></i> ย้ายรูป D1 → R2
-                </button>
-                <button type="button" class="btn btn-primary" onclick="triggerPhotoRetentionCleanup()" style="white-space:nowrap;padding:10px 18px;font-weight:700;background:#059669;border-color:#059669">
-                  <i class="fa-solid fa-broom"></i> ตรวจสอบ &amp; ล้างรูปเก่า
-                </button>
-              </div>
-            </div>
-
             <!-- System Activity Audit Trail Card -->
             <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:12px;gap:16px">
               <div>
@@ -3792,6 +3774,57 @@
               <tbody id="usersTableBody"></tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      <!-- TAB: STORAGE MANAGEMENT (Cloudflare R2 + D1 Audit) -->
+      <div class="tab-content" id="tab-storage">
+        <div class="card" style="padding:18px 20px;margin-bottom:16px">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+            <div>
+              <h2 style="margin:0;font-size:18px;color:#0f172a;display:flex;align-items:center;gap:8px">
+                <i class="fa-solid fa-hard-drive" style="color:#4f46e5"></i> จัดการพื้นที่เก็บข้อมูลรูปภาพ (Cloudflare R2 &amp; D1)
+              </h2>
+              <div style="font-size:12.5px;color:#64748b;margin-top:4px">
+                ตรวจสอบขนาดพื้นที่จริงที่ใช้ แยกตามโฟลเดอร์และ 4 ตารางหลัก พร้อมเครื่องมือล้างรูปเก่า ย้าย Base64 ขึ้น R2 และลบไฟล์ขยะ
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-slate" onclick="loadStorageDashboard()"><i class="fa-solid fa-rotate-right"></i> รีเฟรชข้อมูล</button>
+              <button type="button" class="btn btn-primary" onclick="triggerMigratePhotosToR2()" style="background:#0284c7;border-color:#0284c7"><i class="fa-solid fa-cloud-arrow-up"></i> ย้ายรูป D1 → R2</button>
+              <button type="button" class="btn btn-primary" onclick="triggerPhotoRetentionCleanup()" style="background:#059669;border-color:#059669"><i class="fa-solid fa-broom"></i> ล้างรูปสแกนเวลาเก่า</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="storageKpiGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px"></div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:16px">
+          <div class="card" style="padding:18px 20px">
+            <h3 style="margin:0 0 14px 0;font-size:14.5px;color:#0f172a"><i class="fa-solid fa-folder-tree" style="color:#2563eb;margin-right:6px"></i> พื้นที่ Cloudflare R2 แยกตามโฟลเดอร์</h3>
+            <div id="storageFolderList"></div>
+          </div>
+          <div class="card" style="padding:18px 20px">
+            <h3 style="margin:0 0 14px 0;font-size:14.5px;color:#0f172a"><i class="fa-solid fa-table" style="color:#7c3aed;margin-right:6px"></i> สรุปรูปภาพในฐานข้อมูล D1 (4 ตาราง)</h3>
+            <div class="table-responsive">
+              <table class="data-table" style="width:100%">
+                <thead>
+                  <tr>
+                    <th>ตาราง</th>
+                    <th class="text-center">ทั้งหมด</th>
+                    <th class="text-center">เก็บ R2</th>
+                    <th class="text-center">Base64 ใน D1</th>
+                  </tr>
+                </thead>
+                <tbody id="storageTablesBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:18px 20px">
+          <h3 style="margin:0 0 12px 0;font-size:14.5px;color:#0f172a"><i class="fa-solid fa-trash-can-arrow-up" style="color:#dc2626;margin-right:6px"></i> ตรวจสอบไฟล์ขยะ (Orphan Files) ใน Cloudflare R2</h3>
+          <div id="storageOrphanBox"></div>
         </div>
       </div>
 
@@ -7881,6 +7914,7 @@
   <script src="js/modules/ai-backup.js?v=11.27"></script>
   <script src="js/modules/notifications.js?v=11.27"></script>
   <script src="js/modules/incidents.js?v=11.27"></script>
-  <script src="js/app.js?v=11.27"></script>
+  <script src="js/modules/storage.js?v=1.0"></script>
+  <script src="js/app.js?v=11.28"></script>
 </body>
 </html>

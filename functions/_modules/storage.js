@@ -345,5 +345,310 @@ export const storageHandlers = {
       migratedPhotos,
       remaining
     };
+  },
+
+  /**
+   * Full Storage Overview across Cloudflare R2 Bucket & 4 D1 Tables
+   * (time_logs, employees, leave_requests, incident_deductions)
+   */
+  getStorageOverview: async (db, params, period, env) => {
+    const callerUser = params.username || params.currentUsername || '';
+    const allowed = (await userHasPermission(db, callerUser, 'manage_company')) || (await isUserSuperAdmin(db, callerUser));
+    if (!allowed) {
+      return { success: false, message: 'สิทธิ์ไม่เพียงพอ: สงวนสิทธิ์เฉพาะผู้มีสิทธิ์จัดการระบบหรือ Super Admin เท่านั้น' };
+    }
+
+    const r2 = env && (env.PHOTOS_BUCKET || env.R2 || env.BUCKET);
+    const hasR2Binding = Boolean(r2 && typeof r2.list === 'function' && typeof r2.put === 'function');
+
+    const extractR2Key = (val) => {
+      if (!val || typeof val !== 'string') return null;
+      const m = val.match(/[?&]key=([^&]+)/);
+      if (!m) return null;
+      try {
+        return decodeURIComponent(m[1]);
+      } catch (e) {
+        return m[1];
+      }
+    };
+
+    const collectReferencedKeys = async () => {
+      const refs = new Set();
+      const addVal = (v) => {
+        const k = extractR2Key(v);
+        if (k) refs.add(k);
+      };
+
+      const tlRows = (await db.prepare(`
+        SELECT in_photo_url, out_photo_url, break_out_photo_url, break_in_photo_url
+        FROM time_logs
+        WHERE in_photo_url LIKE '%getPhoto%' OR out_photo_url LIKE '%getPhoto%'
+           OR break_out_photo_url LIKE '%getPhoto%' OR break_in_photo_url LIKE '%getPhoto%'
+      `).all().catch(() => ({ results: [] }))).results || [];
+      for (const r of tlRows) {
+        addVal(r.in_photo_url);
+        addVal(r.out_photo_url);
+        addVal(r.break_out_photo_url);
+        addVal(r.break_in_photo_url);
+      }
+
+      const empRows = (await db.prepare(`
+        SELECT photo_url FROM employees WHERE photo_url LIKE '%getPhoto%'
+      `).all().catch(() => ({ results: [] }))).results || [];
+      for (const r of empRows) addVal(r.photo_url);
+
+      const lvRows = (await db.prepare(`
+        SELECT medical_cert_url FROM leave_requests WHERE medical_cert_url LIKE '%getPhoto%'
+      `).all().catch(() => ({ results: [] }))).results || [];
+      for (const r of lvRows) addVal(r.medical_cert_url);
+
+      const incRows = (await db.prepare(`
+        SELECT evidence_photo_url FROM incident_deductions WHERE evidence_photo_url LIKE '%getPhoto%'
+      `).all().catch(() => ({ results: [] }))).results || [];
+      for (const r of incRows) addVal(r.evidence_photo_url);
+
+      return refs;
+    };
+
+    // 1. D1 stats for all 4 tables in parallel
+    const calcCutoff = (m) => {
+      const now = new Date();
+      return new Date(now.getFullYear(), now.getMonth() - m, now.getDate()).toISOString().substring(0, 10);
+    };
+    const [c1, c3, c6, c12, c24] = [calcCutoff(1), calcCutoff(3), calcCutoff(6), calcCutoff(12), calcCutoff(24)];
+
+    const [tlStats, empStats, lvStats, incStats] = await Promise.all([
+      db.prepare(`
+        SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN (in_photo_url LIKE '%getPhoto%' OR out_photo_url LIKE '%getPhoto%' OR break_out_photo_url LIKE '%getPhoto%' OR break_in_photo_url LIKE '%getPhoto%') THEN 1 ELSE 0 END) AS r2_count,
+          SUM(CASE WHEN (in_photo_url LIKE 'data:image%' OR out_photo_url LIKE 'data:image%' OR break_out_photo_url LIKE 'data:image%' OR break_in_photo_url LIKE 'data:image%') THEN 1 ELSE 0 END) AS base64_count,
+          SUM(CASE WHEN date < ? THEN 1 ELSE 0 END) AS m1,
+          SUM(CASE WHEN date < ? THEN 1 ELSE 0 END) AS m3,
+          SUM(CASE WHEN date < ? THEN 1 ELSE 0 END) AS m6,
+          SUM(CASE WHEN date < ? THEN 1 ELSE 0 END) AS m12,
+          SUM(CASE WHEN date < ? THEN 1 ELSE 0 END) AS m24
+        FROM time_logs
+        WHERE (in_photo_url IS NOT NULL AND in_photo_url != '')
+           OR (out_photo_url IS NOT NULL AND out_photo_url != '')
+           OR (break_out_photo_url IS NOT NULL AND break_out_photo_url != '')
+           OR (break_in_photo_url IS NOT NULL AND break_in_photo_url != '')
+      `).bind(c1, c3, c6, c12, c24).first().catch(() => null),
+      db.prepare(`
+        SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN photo_url LIKE '%getPhoto%' THEN 1 ELSE 0 END) AS r2_count,
+          SUM(CASE WHEN photo_url LIKE 'data:image%' THEN 1 ELSE 0 END) AS base64_count
+        FROM employees
+        WHERE photo_url IS NOT NULL AND photo_url != ''
+      `).first().catch(() => null),
+      db.prepare(`
+        SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN medical_cert_url LIKE '%getPhoto%' THEN 1 ELSE 0 END) AS r2_count,
+          SUM(CASE WHEN medical_cert_url LIKE 'data:image%' THEN 1 ELSE 0 END) AS base64_count
+        FROM leave_requests
+        WHERE medical_cert_url IS NOT NULL AND medical_cert_url != ''
+      `).first().catch(() => null),
+      db.prepare(`
+        SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN evidence_photo_url LIKE '%getPhoto%' THEN 1 ELSE 0 END) AS r2_count,
+          SUM(CASE WHEN evidence_photo_url LIKE 'data:image%' THEN 1 ELSE 0 END) AS base64_count
+        FROM incident_deductions
+        WHERE evidence_photo_url IS NOT NULL AND evidence_photo_url != ''
+      `).first().catch(() => null)
+    ]);
+
+    const tables = [
+      {
+        key: 'time_logs',
+        label: 'รูปสแกนเวลา (time_logs)',
+        total: Number(tlStats?.total) || 0,
+        r2Count: Number(tlStats?.r2_count) || 0,
+        base64Count: Number(tlStats?.base64_count) || 0
+      },
+      {
+        key: 'employees',
+        label: 'รูปโปรไฟล์พนักงาน (employees)',
+        total: Number(empStats?.total) || 0,
+        r2Count: Number(empStats?.r2_count) || 0,
+        base64Count: Number(empStats?.base64_count) || 0
+      },
+      {
+        key: 'leave_requests',
+        label: 'ใบรับรองแพทย์/เอกสารลา (leave_requests)',
+        total: Number(lvStats?.total) || 0,
+        r2Count: Number(lvStats?.r2_count) || 0,
+        base64Count: Number(lvStats?.base64_count) || 0
+      },
+      {
+        key: 'incident_deductions',
+        label: 'หลักฐานค่าเสียหาย/กู้ยืม (incident_deductions)',
+        total: Number(incStats?.total) || 0,
+        r2Count: Number(incStats?.r2_count) || 0,
+        base64Count: Number(incStats?.base64_count) || 0
+      }
+    ];
+
+    // 2. Actual Cloudflare R2 Object Inventory & Orphan Scan
+    const folderMap = {
+      time_logs: { key: 'time_logs', label: 'รูปสแกนเวลา (time_logs)', count: 0, bytes: 0 },
+      employees: { key: 'employees', label: 'รูปโปรไฟล์พนักงาน (employees)', count: 0, bytes: 0 },
+      leaves: { key: 'leaves', label: 'ใบรับรองแพทย์/ลา (leaves)', count: 0, bytes: 0 },
+      incidents: { key: 'incidents', label: 'หลักฐานค่าเสียหาย (incidents)', count: 0, bytes: 0 },
+      other: { key: 'other', label: 'ไฟล์อื่น ๆ (other)', count: 0, bytes: 0 }
+    };
+    let totalObjects = 0;
+    let totalBytes = 0;
+    let orphanCount = 0;
+    let orphanBytes = 0;
+    let truncated = false;
+    const orphanSample = [];
+
+    if (hasR2Binding) {
+      const refKeys = await collectReferencedKeys();
+      let cursor = undefined;
+      for (let page = 0; page < 10; page++) {
+        const listed = await r2.list({ limit: 1000, cursor });
+        const objects = (listed && listed.objects) || [];
+        for (const obj of objects) {
+          const k = obj.key || '';
+          const sz = Number(obj.size) || 0;
+          totalObjects++;
+          totalBytes += sz;
+          const prefix = k.split('/')[0] || '';
+          const bucketKey = prefix === 'attendance' ? 'time_logs' : (folderMap[prefix] ? prefix : 'other');
+          folderMap[bucketKey].count++;
+          folderMap[bucketKey].bytes += sz;
+          if (!refKeys.has(k)) {
+            orphanCount++;
+            orphanBytes += sz;
+            if (orphanSample.length < 30) {
+              orphanSample.push({ key: k, size: sz, uploaded: obj.uploaded || null });
+            }
+          }
+        }
+        if (listed && listed.truncated && listed.cursor) {
+          cursor = listed.cursor;
+          if (page === 9) truncated = true;
+        } else {
+          break;
+        }
+      }
+    }
+
+    return {
+      success: true,
+      hasR2Binding,
+      r2: {
+        totalObjects,
+        totalBytes,
+        orphanCount,
+        orphanBytes,
+        orphanSample,
+        truncated,
+        folders: Object.values(folderMap)
+      },
+      tables,
+      totalBase64Count: tables.reduce((s, t) => s + t.base64Count, 0),
+      retentionBreakdown: {
+        m1: Number(tlStats?.m1) || 0,
+        m3: Number(tlStats?.m3) || 0,
+        m6: Number(tlStats?.m6) || 0,
+        m12: Number(tlStats?.m12) || 0,
+        m24: Number(tlStats?.m24) || 0
+      }
+    };
+  },
+
+  /**
+   * Safely delete unreferenced (orphan) R2 files not referenced by any D1 table
+   */
+  cleanupOrphanR2Files: async (db, params, period, env) => {
+    const callerUser = params.username || params.currentUsername || '';
+    const allowed = (await userHasPermission(db, callerUser, 'manage_company')) || (await isUserSuperAdmin(db, callerUser));
+    if (!allowed) {
+      return { success: false, message: 'สิทธิ์ไม่เพียงพอ: สงวนสิทธิ์เฉพาะผู้มีสิทธิ์จัดการระบบหรือ Super Admin เท่านั้น' };
+    }
+
+    const r2 = env && (env.PHOTOS_BUCKET || env.R2 || env.BUCKET);
+    if (!r2 || typeof r2.list !== 'function' || typeof r2.delete !== 'function') {
+      return { success: false, message: 'ยังไม่ได้ผูก Cloudflare R2 Bucket (PHOTOS_BUCKET)' };
+    }
+
+    const extractR2Key = (val) => {
+      if (!val || typeof val !== 'string') return null;
+      const m = val.match(/[?&]key=([^&]+)/);
+      if (!m) return null;
+      try {
+        return decodeURIComponent(m[1]);
+      } catch (e) {
+        return m[1];
+      }
+    };
+
+    const refKeys = new Set();
+    const addVal = (v) => {
+      const k = extractR2Key(v);
+      if (k) refKeys.add(k);
+    };
+    const [tlRows, empRows, lvRows, incRows] = await Promise.all([
+      db.prepare(`SELECT in_photo_url, out_photo_url, break_out_photo_url, break_in_photo_url FROM time_logs WHERE in_photo_url LIKE '%getPhoto%' OR out_photo_url LIKE '%getPhoto%' OR break_out_photo_url LIKE '%getPhoto%' OR break_in_photo_url LIKE '%getPhoto%'`).all().catch(() => ({ results: [] })),
+      db.prepare(`SELECT photo_url FROM employees WHERE photo_url LIKE '%getPhoto%'`).all().catch(() => ({ results: [] })),
+      db.prepare(`SELECT medical_cert_url FROM leave_requests WHERE medical_cert_url LIKE '%getPhoto%'`).all().catch(() => ({ results: [] })),
+      db.prepare(`SELECT evidence_photo_url FROM incident_deductions WHERE evidence_photo_url LIKE '%getPhoto%'`).all().catch(() => ({ results: [] }))
+    ]);
+    for (const r of (tlRows.results || [])) {
+      addVal(r.in_photo_url); addVal(r.out_photo_url); addVal(r.break_out_photo_url); addVal(r.break_in_photo_url);
+    }
+    for (const r of (empRows.results || [])) addVal(r.photo_url);
+    for (const r of (lvRows.results || [])) addVal(r.medical_cert_url);
+    for (const r of (incRows.results || [])) addVal(r.evidence_photo_url);
+
+    const limit = Math.max(1, Math.min(500, parseInt(params && params.limit, 10) || 200));
+    const toDelete = [];
+    let deletedBytes = 0;
+    let remainingOrphans = 0;
+    let cursor = undefined;
+
+    for (let page = 0; page < 10; page++) {
+      const listed = await r2.list({ limit: 1000, cursor });
+      const objects = (listed && listed.objects) || [];
+      for (const obj of objects) {
+        if (!refKeys.has(obj.key)) {
+          if (toDelete.length < limit) {
+            toDelete.push(obj.key);
+            deletedBytes += Number(obj.size) || 0;
+          } else {
+            remainingOrphans++;
+          }
+        }
+      }
+      if (listed && listed.truncated && listed.cursor) cursor = listed.cursor;
+      else break;
+    }
+
+    let deletedCount = 0;
+    for (let i = 0; i < toDelete.length; i += 50) {
+      const chunk = toDelete.slice(i, i + 50);
+      await Promise.all(chunk.map(k => r2.delete(k).then(() => { deletedCount++; }).catch(() => {})));
+    }
+
+    await logSystemActivity(
+      db,
+      callerUser,
+      'CLEANUP_ORPHAN_R2',
+      `ลบไฟล์ขยะ (Orphan) จาก Cloudflare R2 จำนวน ${deletedCount} ไฟล์ (${(deletedBytes / (1024 * 1024)).toFixed(2)} MB)`
+    );
+
+    return {
+      success: true,
+      deletedCount,
+      deletedBytes,
+      remainingOrphans,
+      message: `ลบไฟล์ขยะใน R2 เรียบร้อย ${deletedCount} ไฟล์ (${(deletedBytes / (1024 * 1024)).toFixed(2)} MB)` +
+        (remainingOrphans > 0 ? ` • เหลืออีก ${remainingOrphans} ไฟล์` : '')
+    };
   }
 };

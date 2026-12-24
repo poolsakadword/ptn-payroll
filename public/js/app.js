@@ -93,6 +93,13 @@ function switchTab(tabId) {
     return;
   }
 
+  // Storage tab
+  if (tabId === 'storage' && !(isSuperAdmin() || hasPermission('manage_company'))) {
+    showToast('สิทธิ์ไม่เพียงพอ: สงวนสิทธิ์เฉพาะผู้มีสิทธิ์จัดการระบบหรือ Super Admin เท่านั้น', 'warning');
+    navigateToAuthorizedTab();
+    return;
+  }
+
   // Users tab
   if (tabId === 'users' && !hasPermission('manage_users')) {
     showToast('สิทธิ์ไม่เพียงพอ: บัญชีของคุณไม่ได้รับสิทธิ์เข้าใช้งานจัดการผู้ใช้งาน', 'warning');
@@ -132,6 +139,8 @@ function switchTab(tabId) {
     renderEmployeesTable();
   } else if (tabId === 'company') {
     renderCompanySettings();
+  } else if (tabId === 'storage') {
+    if (typeof loadStorageDashboard === 'function') loadStorageDashboard();
   } else if (tabId === 'users') {
     renderUsersTable();
   } else if (tabId === 'dashboard') {
