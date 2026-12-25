@@ -1,0 +1,23 @@
+name: Weekly Automated R2 Backup
+
+on:
+  schedule:
+    # Every Sunday 20:00 UTC = Monday 03:00 Asia/Bangkok
+    - cron: '0 20 * * 0'
+  workflow_dispatch:
+
+jobs:
+  backup-to-r2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger PTN Payroll Weekly Backup to Cloudflare R2
+        run: |
+          if [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "ERROR: Please configure CRON_SECRET in GitHub Actions Secrets and Cloudflare Pages Environment Variables."
+            exit 1
+          fi
+          curl -sfS -X POST "https://ptn-payroll.pages.dev/api" \
+            -H "Content-Type: application/json" \
+            -d '{"action":"runAutomatedBackupToR2","keepCount":12,"cronSecret":"${{ secrets.CRON_SECRET }}"}' \
+            | tee response.json
+          grep -q '"success":true' response.json
