@@ -497,6 +497,7 @@ export const storageHandlers = {
       employees: { key: 'employees', label: 'รูปโปรไฟล์พนักงาน (employees)', count: 0, bytes: 0 },
       leaves: { key: 'leaves', label: 'ใบรับรองแพทย์/ลา (leaves)', count: 0, bytes: 0 },
       incidents: { key: 'incidents', label: 'หลักฐานค่าเสียหาย (incidents)', count: 0, bytes: 0 },
+      backups: { key: 'backups', label: 'ไฟล์สำรองฐานข้อมูล (backups)', count: 0, bytes: 0 },
       other: { key: 'other', label: 'ไฟล์อื่น ๆ (other)', count: 0, bytes: 0 }
     };
     let totalObjects = 0;
@@ -521,7 +522,7 @@ export const storageHandlers = {
           const bucketKey = prefix === 'attendance' ? 'time_logs' : (folderMap[prefix] ? prefix : 'other');
           folderMap[bucketKey].count++;
           folderMap[bucketKey].bytes += sz;
-          if (!refKeys.has(k)) {
+          if (!k.startsWith('backups/') && !refKeys.has(k)) {
             orphanCount++;
             orphanBytes += sz;
             if (orphanSample.length < 30) {
@@ -616,7 +617,7 @@ export const storageHandlers = {
       const listed = await r2.list({ limit: 1000, cursor });
       const objects = (listed && listed.objects) || [];
       for (const obj of objects) {
-        if (!refKeys.has(obj.key)) {
+        if (!String(obj.key || '').startsWith('backups/') && !refKeys.has(obj.key)) {
           if (toDelete.length < limit) {
             toDelete.push(obj.key);
             deletedBytes += Number(obj.size) || 0;

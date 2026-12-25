@@ -4,110 +4,216 @@
 import { ensureBranchTables, ensurePushTables, logSystemActivity, executeBatch } from './db.js';
 import { isUserSuperAdmin, userHasPermission } from './security.js';
 
+async function buildFullBackupObject(db, includePhotos = false) {
+  await ensureBranchTables(db);
+  await ensurePushTables(db);
+
+  const settings = (await db.prepare('SELECT * FROM settings').all().catch(() => ({ results: [] }))).results || [];
+  const users = (await db.prepare('SELECT username, password, role, permissions FROM users').all().catch(() => ({ results: [] }))).results || [];
+  const employees_sql = includePhotos
+    ? 'SELECT * FROM employees'
+    : 'SELECT emp_id, full_name, nickname, citizen_id, phone, address, department, position, base_salary, bank_name, bank_account, birth_date, age, join_date, pf_rate, default_sso, default_tax, remark, status, probation_days, probation_end_date, branch_id, allow_all_branches, is_ot_eligible, is_undertime_exempt, diligence_allowance, is_attendance_exempt, resign_date, is_break_exempt, is_confidential, education_level, education_degree, education_institution, emergency_contact_name, emergency_contact_relation, emergency_contact_phone, license_type, license_number, license_expiry, email, sso_hospital, blood_type, medical_notes FROM employees';
+  const employees = (await db.prepare(employees_sql).all().catch(() => ({ results: [] }))).results || [];
+  const branches = (await db.prepare('SELECT * FROM branches').all().catch(() => ({ results: [] }))).results || [];
+  const employee_devices = (await db.prepare('SELECT * FROM employee_devices').all().catch(() => ({ results: [] }))).results || [];
+  const monthly_inputs = (await db.prepare('SELECT * FROM monthly_inputs').all().catch(() => ({ results: [] }))).results || [];
+  const payroll_calcs = (await db.prepare('SELECT * FROM payroll_calcs').all().catch(() => ({ results: [] }))).results || [];
+  const push_subscriptions = (await db.prepare('SELECT * FROM push_subscriptions').all().catch(() => ({ results: [] }))).results || [];
+  const activity_logs = (await db.prepare('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 500').all().catch(() => ({ results: [] }))).results || [];
+
+  const time_logs_sql = includePhotos
+    ? 'SELECT * FROM time_logs'
+    : 'SELECT id, emp_id, date, clock_in, clock_out, in_lat, in_lng, out_lat, out_lng, late_minutes, work_hours, ot_hours, status, remark, created_at, break_out, break_in, break_out_lat, break_out_lng, break_in_lat, break_in_lng, break_minutes, overbreak_minutes, branch_id, branch_name, is_full_pay FROM time_logs';
+  const time_logs = (await db.prepare(time_logs_sql).all().catch(() => ({ results: [] }))).results || [];
+
+  const leave_requests_sql = includePhotos
+    ? 'SELECT * FROM leave_requests'
+    : 'SELECT id, emp_id, leave_type, start_date, end_date, days_count, reason, status, approver_id, approved_at, rejection_reason, created_at, time_slot FROM leave_requests';
+  const leave_requests = (await db.prepare(leave_requests_sql).all().catch(() => ({ results: [] }))).results || [];
+  const ot_requests = (await db.prepare('SELECT * FROM ot_requests').all().catch(() => ({ results: [] }))).results || [];
+  const advance_requests = (await db.prepare('SELECT * FROM advance_requests').all().catch(() => ({ results: [] }))).results || [];
+  const attendance_settings = (await db.prepare('SELECT * FROM attendance_settings').all().catch(() => ({ results: [] }))).results || [];
+  const company_holidays = (await db.prepare('SELECT * FROM company_holidays').all().catch(() => ({ results: [] }))).results || [];
+
+  const incident_deductions_sql = includePhotos
+    ? 'SELECT * FROM incident_deductions'
+    : 'SELECT id, incident_code, incident_date, branch_id, category, title, description, total_incident_amount, company_absorbed_amount, net_employee_amount, split_count, status, reporter_username, approver_username, approved_at, created_at FROM incident_deductions';
+  const incident_deductions = (await db.prepare(incident_deductions_sql).all().catch(() => ({ results: [] }))).results || [];
+  const incident_deduction_schedules = (await db.prepare('SELECT * FROM incident_deduction_schedules').all().catch(() => ({ results: [] }))).results || [];
+  const employee_warnings = (await db.prepare('SELECT * FROM employee_warnings').all().catch(() => ({ results: [] }))).results || [];
+  const salary_history = (await db.prepare('SELECT * FROM salary_history').all().catch(() => ({ results: [] }))).results || [];
+
+  const periodsSet = new Set();
+  monthly_inputs.forEach(i => { if (i.period) periodsSet.add(i.period); });
+  payroll_calcs.forEach(p => { if (p.period) periodsSet.add(p.period); });
+  const periods = Array.from(periodsSet).sort();
+
+  return {
+    app: 'PTN_PAYROLL_SYSTEM',
+    version: '5.1',
+    backupDate: new Date().toISOString(),
+    company: 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด',
+    summary: {
+      employeesCount: employees.length,
+      branchesCount: branches.length,
+      monthlyInputsCount: monthly_inputs.length,
+      payrollCalcsCount: payroll_calcs.length,
+      periods,
+      usersCount: users.length,
+      devicesCount: employee_devices.length,
+      pushSubsCount: push_subscriptions.length,
+      timeLogsCount: time_logs.length,
+      leaveRequestsCount: leave_requests.length,
+      otRequestsCount: ot_requests.length,
+      advanceRequestsCount: advance_requests.length,
+      holidaysCount: company_holidays.length,
+      incidentDeductionsCount: incident_deductions.length,
+      incidentSchedulesCount: incident_deduction_schedules.length,
+      employeeWarningsCount: employee_warnings.length,
+      salaryHistoryCount: salary_history.length
+    },
+    data: {
+      settings,
+      users,
+      employees,
+      branches,
+      employee_devices,
+      monthly_inputs,
+      payroll_calcs,
+      push_subscriptions,
+      activity_logs,
+      time_logs,
+      leave_requests,
+      ot_requests,
+      advance_requests,
+      attendance_settings,
+      company_holidays,
+      incident_deductions,
+      incident_deduction_schedules,
+      employee_warnings,
+      salary_history
+    }
+  };
+}
+
 export const backupHandlers = {
+  runAutomatedBackupToR2: async (db, params, _period, env) => {
+    const callerUser = params.currentUsername || params.username || '';
+    let allowed = (await userHasPermission(db, callerUser, 'manage_backup')) || (await userHasPermission(db, callerUser, 'close_period')) || (await isUserSuperAdmin(db, callerUser));
+    const cronKey = env && env.CRON_SECRET;
+    const isCron = Boolean(cronKey && params.cronSecret && params.cronSecret === cronKey);
+    if (isCron) allowed = true;
+    if (!allowed) return { success: false, message: 'สิทธิ์ไม่เพียงพอ: ต้องใช้สิทธิ์ผู้ดูแลระบบหรือ CRON_SECRET ที่ถูกต้อง' };
+
+    const r2 = env && (env.PHOTOS_BUCKET || env.R2 || env.BUCKET);
+    if (!r2 || typeof r2.put !== 'function') {
+      return { success: false, message: 'ยังไม่ได้ผูก Cloudflare R2 Bucket (PHOTOS_BUCKET)' };
+    }
+
+    const includePhotos = params.includePhotos === true;
+    const keepCount = Math.max(4, Math.min(52, parseInt(params.keepCount, 10) || 12));
+    const backupObj = await buildFullBackupObject(db, includePhotos);
+    const jsonStr = JSON.stringify(backupObj);
+    const bytes = new TextEncoder().encode(jsonStr);
+
+    const bkkNow = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
+    const stamp = bkkNow.replace(/[:.]/g, '-').replace('T', '_').substring(0, 17);
+    const key = `backups/auto/ptn_backup_${stamp}.json`;
+
+    await r2.put(key, bytes, {
+      httpMetadata: {
+        contentType: 'application/json; charset=utf-8'
+      },
+      customMetadata: {
+        source: isCron ? 'WEEKLY_CRON' : 'MANUAL_R2',
+        employees: String(backupObj.summary.employeesCount),
+        periods: String(backupObj.summary.periods.length)
+      }
+    });
+
+    // Enforce retention: keep newest `keepCount` automated backups
+    let deletedOldCount = 0;
+    if (typeof r2.list === 'function' && typeof r2.delete === 'function') {
+      const listed = await r2.list({ prefix: 'backups/auto/', limit: 1000 }).catch(() => null);
+      const objs = ((listed && listed.objects) || []).slice().sort((a, b) => String(b.key).localeCompare(String(a.key)));
+      if (objs.length > keepCount) {
+        const oldObjs = objs.slice(keepCount);
+        for (const o of oldObjs) {
+          await r2.delete(o.key).then(() => { deletedOldCount++; }).catch(() => {});
+        }
+      }
+    }
+
+    const actor = isCron ? 'AUTO_CRON' : (callerUser || 'Admin');
+    await logSystemActivity(
+      db,
+      actor,
+      'AUTO_BACKUP_R2',
+      `สำรองข้อมูลอัตโนมัติลง R2: ${key} (${(bytes.byteLength / 1024).toFixed(1)} KB, ลบไฟล์เก่า ${deletedOldCount} ไฟล์)`
+    );
+
+    return {
+      success: true,
+      key,
+      sizeBytes: bytes.byteLength,
+      deletedOldCount,
+      keepCount,
+      summary: backupObj.summary,
+      message: `สำรองข้อมูลลง R2 สำเร็จ: ${key} (${(bytes.byteLength / 1024).toFixed(1)} KB)`
+    };
+  },
+
+  listR2Backups: async (db, params, _period, env) => {
+    const callerUser = params.currentUsername || params.username || '';
+    const allowed = (await userHasPermission(db, callerUser, 'manage_backup')) || (await userHasPermission(db, callerUser, 'close_period')) || (await isUserSuperAdmin(db, callerUser));
+    if (!allowed) return { success: false, message: 'สิทธิ์ไม่เพียงพอ: บัญชีของคุณไม่ได้รับสิทธิ์ดูรายการสำรองข้อมูล' };
+
+    const r2 = env && (env.PHOTOS_BUCKET || env.R2 || env.BUCKET);
+    if (!r2 || typeof r2.list !== 'function') {
+      return { success: false, message: 'ยังไม่ได้ผูก Cloudflare R2 Bucket (PHOTOS_BUCKET)' };
+    }
+
+    const listed = await r2.list({ prefix: 'backups/auto/', limit: 100 });
+    const backups = ((listed && listed.objects) || [])
+      .map(o => ({ key: o.key, size: Number(o.size) || 0, uploaded: o.uploaded || null }))
+      .sort((a, b) => String(b.key).localeCompare(String(a.key)));
+
+    return { success: true, backups };
+  },
+
+  downloadR2Backup: async (db, params, _period, env) => {
+    const callerUser = params.currentUsername || params.username || '';
+    const allowed = (await userHasPermission(db, callerUser, 'manage_backup')) || (await userHasPermission(db, callerUser, 'close_period')) || (await isUserSuperAdmin(db, callerUser));
+    if (!allowed) return { success: false, message: 'สิทธิ์ไม่เพียงพอ: บัญชีของคุณไม่ได้รับสิทธิ์ดาวน์โหลดไฟล์สำรองข้อมูล' };
+
+    const key = String(params.key || '').trim();
+    if (!key.startsWith('backups/auto/') || !key.endsWith('.json')) {
+      return { success: false, message: 'ระบุชื่อไฟล์สำรองข้อมูลไม่ถูกต้อง' };
+    }
+
+    const r2 = env && (env.PHOTOS_BUCKET || env.R2 || env.BUCKET);
+    if (!r2 || typeof r2.get !== 'function') {
+      return { success: false, message: 'ยังไม่ได้ผูก Cloudflare R2 Bucket (PHOTOS_BUCKET)' };
+    }
+
+    const obj = await r2.get(key);
+    if (!obj) return { success: false, message: 'ไม่พบไฟล์สำรองข้อมูลนี้ใน R2' };
+    const text = await obj.text();
+    const backup = JSON.parse(text);
+    return { success: true, key, backup };
+  },
+
   backupDatabase: async (db, params, _period, env) => {
-    let period = params.period;
       const callerUser = params.currentUsername || params.username || '';
       let allowed = (await userHasPermission(db, callerUser, 'manage_backup')) || (await userHasPermission(db, callerUser, 'close_period')) || (await isUserSuperAdmin(db, callerUser));
       const cronKey = env && env.CRON_SECRET;
       if (cronKey && params.cronSecret && params.cronSecret === cronKey) allowed = true;
       if (!allowed) return { success: false, message: 'สิทธิ์ไม่เพียงพอ: บัญชีของคุณไม่ได้รับสิทธิ์สำรองข้อมูล' };
 
-      await ensureBranchTables(db);
-      await ensurePushTables(db);
-
       const includePhotos = params.includePhotos === true;
-      const settings = (await db.prepare('SELECT * FROM settings').all().catch(() => ({ results: [] }))).results || [];
-      const users = (await db.prepare('SELECT username, password, role, permissions FROM users').all().catch(() => ({ results: [] }))).results || [];
-      const employees_sql = includePhotos
-        ? 'SELECT * FROM employees'
-        : 'SELECT emp_id, full_name, nickname, citizen_id, phone, address, department, position, base_salary, bank_name, bank_account, birth_date, age, join_date, pf_rate, default_sso, default_tax, remark, status, probation_days, probation_end_date, branch_id, allow_all_branches, is_ot_eligible, is_undertime_exempt, diligence_allowance, is_attendance_exempt, resign_date, is_break_exempt, is_confidential, education_level, education_degree, education_institution, emergency_contact_name, emergency_contact_relation, emergency_contact_phone, license_type, license_number, license_expiry, email, sso_hospital, blood_type, medical_notes FROM employees';
-      const employees = (await db.prepare(employees_sql).all().catch(() => ({ results: [] }))).results || [];
-      const branches = (await db.prepare('SELECT * FROM branches').all().catch(() => ({ results: [] }))).results || [];
-      const employee_devices = (await db.prepare('SELECT * FROM employee_devices').all().catch(() => ({ results: [] }))).results || [];
-      const monthly_inputs = (await db.prepare('SELECT * FROM monthly_inputs').all().catch(() => ({ results: [] }))).results || [];
-      const payroll_calcs = (await db.prepare('SELECT * FROM payroll_calcs').all().catch(() => ({ results: [] }))).results || [];
-      const push_subscriptions = (await db.prepare('SELECT * FROM push_subscriptions').all().catch(() => ({ results: [] }))).results || [];
-      const activity_logs = (await db.prepare('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 500').all().catch(() => ({ results: [] }))).results || [];
+      const backupObj = await buildFullBackupObject(db, includePhotos);
 
-      // PTN Time tables (if present in D1)
-      const time_logs_sql = includePhotos 
-        ? 'SELECT * FROM time_logs' 
-        : 'SELECT id, emp_id, date, clock_in, clock_out, in_lat, in_lng, out_lat, out_lng, late_minutes, work_hours, ot_hours, status, remark, created_at, break_out, break_in, break_out_lat, break_out_lng, break_in_lat, break_in_lng, break_minutes, overbreak_minutes, branch_id, branch_name, is_full_pay FROM time_logs';
-      const time_logs = (await db.prepare(time_logs_sql).all().catch(() => ({ results: [] }))).results || [];
-
-      const leave_requests_sql = includePhotos
-        ? 'SELECT * FROM leave_requests'
-        : 'SELECT id, emp_id, leave_type, start_date, end_date, days_count, reason, status, approver_id, approved_at, rejection_reason, created_at, time_slot FROM leave_requests';
-      const leave_requests = (await db.prepare(leave_requests_sql).all().catch(() => ({ results: [] }))).results || [];
-      const ot_requests = (await db.prepare('SELECT * FROM ot_requests').all().catch(() => ({ results: [] }))).results || [];
-      const advance_requests = (await db.prepare('SELECT * FROM advance_requests').all().catch(() => ({ results: [] }))).results || [];
-      const attendance_settings = (await db.prepare('SELECT * FROM attendance_settings').all().catch(() => ({ results: [] }))).results || [];
-      const company_holidays = (await db.prepare('SELECT * FROM company_holidays').all().catch(() => ({ results: [] }))).results || [];
-
-      // Incident deductions, schedules, warnings & salary history
-      const incident_deductions_sql = includePhotos
-        ? 'SELECT * FROM incident_deductions'
-        : 'SELECT id, incident_code, incident_date, branch_id, category, title, description, total_incident_amount, company_absorbed_amount, net_employee_amount, split_count, status, reporter_username, approver_username, approved_at, created_at FROM incident_deductions';
-      const incident_deductions = (await db.prepare(incident_deductions_sql).all().catch(() => ({ results: [] }))).results || [];
-      const incident_deduction_schedules = (await db.prepare('SELECT * FROM incident_deduction_schedules').all().catch(() => ({ results: [] }))).results || [];
-      const employee_warnings = (await db.prepare('SELECT * FROM employee_warnings').all().catch(() => ({ results: [] }))).results || [];
-      const salary_history = (await db.prepare('SELECT * FROM salary_history').all().catch(() => ({ results: [] }))).results || [];
-
-      // Extract unique periods
-      const periodsSet = new Set();
-      monthly_inputs.forEach(i => { if (i.period) periodsSet.add(i.period); });
-      payroll_calcs.forEach(p => { if (p.period) periodsSet.add(p.period); });
-      const periods = Array.from(periodsSet).sort();
-
-      const backupObj = {
-        app: 'PTN_PAYROLL_SYSTEM',
-        version: '5.0',
-        backupDate: new Date().toISOString(),
-        company: 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด',
-        summary: {
-          employeesCount: employees.length,
-          branchesCount: branches.length,
-          monthlyInputsCount: monthly_inputs.length,
-          payrollCalcsCount: payroll_calcs.length,
-          periods: periods,
-          usersCount: users.length,
-          devicesCount: employee_devices.length,
-          pushSubsCount: push_subscriptions.length,
-          timeLogsCount: time_logs.length,
-          leaveRequestsCount: leave_requests.length,
-          otRequestsCount: ot_requests.length,
-          advanceRequestsCount: advance_requests.length,
-          holidaysCount: company_holidays.length,
-          incidentDeductionsCount: incident_deductions.length,
-          incidentSchedulesCount: incident_deduction_schedules.length,
-          employeeWarningsCount: employee_warnings.length,
-          salaryHistoryCount: salary_history.length
-        },
-        data: {
-          settings,
-          users,
-          employees,
-          branches,
-          employee_devices,
-          monthly_inputs,
-          payroll_calcs,
-          push_subscriptions,
-          activity_logs,
-          time_logs,
-          leave_requests,
-          ot_requests,
-          advance_requests,
-          attendance_settings,
-          company_holidays,
-          incident_deductions,
-          incident_deduction_schedules,
-          employee_warnings,
-          salary_history
-        }
-      };
-
-      await logSystemActivity(db, params.username || 'Admin', 'BACKUP_DATABASE', `Downloaded backup: ${employees.length} employees, ${periods.length} periods, ${branches.length} branches`);
+      await logSystemActivity(db, params.username || 'Admin', 'BACKUP_DATABASE', `Downloaded backup: ${backupObj.summary.employeesCount} employees, ${backupObj.summary.periods.length} periods, ${backupObj.summary.branchesCount} branches`);
 
       return {
         success: true,
