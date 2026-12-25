@@ -11,7 +11,7 @@ import {
 } from '../functions/_modules/date-utils.js';
 
 import { splitLeaveAndSickDeductions } from '../functions/_modules/payroll.js';
-import { categorizeLeaveType } from '../functions/_modules/attendance.js';
+import { categorizeLeaveType, buildTeamOtDaysMap, findSkippedTeamOtDates } from '../functions/_modules/attendance.js';
 import {
   generateSessionToken,
   verifySessionToken,
@@ -134,4 +134,51 @@ test('security: session tokens respect env.JWT_SESSION_SECRET and reject tamperi
   assert.ok(hashed.startsWith('sha256:'));
   assert.equal(await verifyUserPassword('my-strong-pass', hashed), true);
   assert.equal(await verifyUserPassword('wrong-pass', hashed), false);
+});
+
+test('attendance: Team OT skip disqualification applies only when branch majority does OT and respects exemptions', () => {
+  const empMap = {
+    E1: { emp_id: 'E1', branch_id: 'B01', is_ot_eligible: 'true', is_attendance_exempt: 'false' },
+    E2: { emp_id: 'E2', branch_id: 'B01', is_ot_eligible: 'true', is_attendance_exempt: 'false' },
+    E3: { emp_id: 'E3', branch_id: 'B01', is_ot_eligible: 'true', is_attendance_exempt: 'false' },
+    E4: { emp_id: 'E4', branch_id: 'B01', is_ot_eligible: 'false', is_attendance_exempt: 'false' }, // Not OT eligible
+    E5: { emp_id: 'E5', branch_id: 'B01', is_ot_eligible: 'true', is_attendance_exempt: 'true' },   // Attendance exempt
+  };
+
+  // Day 1 (2026-12-22): 2 of 3 non-exempt staff did OT >= 0.5h => Team OT day
+  // Day 2 (2026-12-23): only 1 of 3 did OT => NOT Team OT day
+  const logs = [
+    { emp_id: 'E1', branch_id: 'B01', date: '2026-12-22', clock_out: '20:30', ot_hours: 1.5 },
+    { emp_id: 'E2', branch_id: 'B01', date: '2026-12-22', clock_out: '20:00', ot_hours: 1.0 },
+    { emp_id: 'E3', branch_id: 'B01', date: '2026-12-22', clock_out: '19:00', ot_hours: 0 },
+    { emp_id: 'E4', branch_id: 'B01', date: '2026-12-22', clock_out: '19:00', ot_hours: 0 },
+    { emp_id: 'E5', branch_id: 'B01', date: '2026-12-22', clock_out: '19:00', ot_hours: 0 },
+
+    { emp_id: 'E1', branch_id: 'B01', date: '2026-12-23', clock_out: '20:00', ot_hours: 1.0 },
+    { emp_id: 'E2', branch_id: 'B01', date: '2026-12-23', clock_out: '19:00', ot_hours: 0 },
+    { emp_id: 'E3', branch_id: 'B01', date: '2026-12-23', clock_out: '19:00', ot_hours: 0 },
+  ];
+
+  const teamOtDays = buildTeamOtDaysMap(logs, empMap, new Set());
+  assert.equal(teamOtDays.has('2026-12-22__B01'), true);
+  assert.equal(teamOtDays.has('2026-12-23__B01'), false);
+
+  // E3 skipped Team OT on 2026-12-22 -> disqualified
+  assert.deepEqual(
+    findSkippedTeamOtDates(empMap.E3, logs.filter(l => l.emp_id === 'E3'), teamOtDays, []),
+    ['2026-12-22']
+  );
+
+  // E3 with approved leave on 2026-12-22 -> exempt
+  assert.deepEqual(
+    findSkippedTeamOtDates(empMap.E3, logs.filter(l => l.emp_id === 'E3'), teamOtDays, [{ start_date: '2026-12-22', end_date: '2026-12-22' }]),
+    []
+  );
+
+  // E4 (not OT eligible) & E5 (attendance exempt) -> exempt
+  assert.deepEqual(findSkippedTeamOtDates(empMap.E4, logs.filter(l => l.emp_id === 'E4'), teamOtDays, []), []);
+  assert.deepEqual(findSkippedTeamOtDates(empMap.E5, logs.filter(l => l.emp_id === 'E5'), teamOtDays, []), []);
+
+  // E1 did OT -> not disqualified
+  assert.deepEqual(findSkippedTeamOtDates(empMap.E1, logs.filter(l => l.emp_id === 'E1'), teamOtDays, []), []);
 });

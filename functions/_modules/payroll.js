@@ -761,6 +761,7 @@ export const payrollHandlers = {
         diligenceLateGraceMins: getSetNum('DiligenceLateGraceMins', 2),
         diligenceLateMaxCount: getSetNum('DiligenceLateMaxCount', 1),
         autoDiligenceEnabled: getSetBool('AutoDiligenceEnabled', true),
+        disqualifyDiligenceIfSkipTeamOt: getSetBool('DisqualifyDiligenceIfSkipTeamOt', true),
         countOverbreakAsLate: getSetBool('CountOverbreakAsLate', true),
         missingBreakPenaltyMode: getSetStr('MissingBreakPenaltyMode', 'ALERT_ONLY')
       };
@@ -827,6 +828,7 @@ export const payrollHandlers = {
       if (d.diligenceLateGraceMins !== undefined) await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES ("DiligenceLateGraceMins", ?)').bind(String(d.diligenceLateGraceMins)).run();
       if (d.diligenceLateMaxCount !== undefined) await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES ("DiligenceLateMaxCount", ?)').bind(String(d.diligenceLateMaxCount)).run();
       if (d.autoDiligenceEnabled !== undefined) await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES ("AutoDiligenceEnabled", ?)').bind(String(d.autoDiligenceEnabled)).run();
+      if (d.disqualifyDiligenceIfSkipTeamOt !== undefined) await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES ("DisqualifyDiligenceIfSkipTeamOt", ?)').bind(String(d.disqualifyDiligenceIfSkipTeamOt)).run();
       if (d.countOverbreakAsLate !== undefined) await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES ("CountOverbreakAsLate", ?)').bind(String(d.countOverbreakAsLate)).run();
       if (d.missingBreakPenaltyMode !== undefined) await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES ("MissingBreakPenaltyMode", ?)').bind(String(d.missingBreakPenaltyMode)).run();
 

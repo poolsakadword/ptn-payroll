@@ -235,6 +235,7 @@ function renderCompanySettings() {
   if (document.getElementById('cfgDiligenceLateGraceMins')) document.getElementById('cfgDiligenceLateGraceMins').value = pd.diligenceLateGraceMins !== undefined ? pd.diligenceLateGraceMins : 2;
   if (document.getElementById('cfgDiligenceLateMaxCount')) document.getElementById('cfgDiligenceLateMaxCount').value = pd.diligenceLateMaxCount !== undefined ? pd.diligenceLateMaxCount : 1;
   if (document.getElementById('cfgAutoDiligenceEnabled')) document.getElementById('cfgAutoDiligenceEnabled').checked = pd.autoDiligenceEnabled !== false;
+  if (document.getElementById('cfgDisqualifyDiligenceIfSkipTeamOt')) document.getElementById('cfgDisqualifyDiligenceIfSkipTeamOt').checked = pd.disqualifyDiligenceIfSkipTeamOt !== false;
   if (document.getElementById('cfgCountOverbreakAsLate')) document.getElementById('cfgCountOverbreakAsLate').checked = pd.countOverbreakAsLate !== false;
   if (document.getElementById('cfgMissingBreakPenaltyMode')) document.getElementById('cfgMissingBreakPenaltyMode').value = pd.missingBreakPenaltyMode || 'ALERT_ONLY';
 
@@ -260,6 +261,7 @@ function savePayrollDefaults(e) {
     diligenceLateGraceMins: document.getElementById('cfgDiligenceLateGraceMins') ? Number(document.getElementById('cfgDiligenceLateGraceMins').value) : 2,
     diligenceLateMaxCount: document.getElementById('cfgDiligenceLateMaxCount') ? Number(document.getElementById('cfgDiligenceLateMaxCount').value) : 1,
     autoDiligenceEnabled: document.getElementById('cfgAutoDiligenceEnabled') ? document.getElementById('cfgAutoDiligenceEnabled').checked : true,
+    disqualifyDiligenceIfSkipTeamOt: document.getElementById('cfgDisqualifyDiligenceIfSkipTeamOt') ? document.getElementById('cfgDisqualifyDiligenceIfSkipTeamOt').checked : true,
     countOverbreakAsLate: document.getElementById('cfgCountOverbreakAsLate') ? document.getElementById('cfgCountOverbreakAsLate').checked : true,
     missingBreakPenaltyMode: document.getElementById('cfgMissingBreakPenaltyMode') ? document.getElementById('cfgMissingBreakPenaltyMode').value : 'ALERT_ONLY'
   };

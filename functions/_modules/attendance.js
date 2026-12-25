@@ -166,6 +166,62 @@ async function recalculateTimeLogsForApprovedLeave(db, empId, startDate, endDate
   }
 }
 
+export function buildTeamOtDaysMap(logs, empMap, holidayDatesSet = new Set(), minOtHours = 0.5, minOtCount = 2, minRatio = 0.5) {
+  const buckets = {};
+  for (const l of (logs || [])) {
+    if (!l || !l.date || !l.clock_out) continue;
+    const dStr = String(l.date).substring(0, 10);
+    const dObj = new Date(dStr + 'T00:00:00Z');
+    if (isNaN(dObj.getUTCDay()) || dObj.getUTCDay() === 0 || holidayDatesSet.has(dStr)) continue;
+    const emp = empMap ? (empMap[l.emp_id] || null) : null;
+    if (emp && (emp.is_attendance_exempt === 'true' || emp.is_attendance_exempt === true || emp.is_attendance_exempt === 1 || emp.is_attendance_exempt === '1')) continue;
+    const isFullPay = (l.is_full_pay === 1 || l.is_full_pay === '1' || (l.remark && String(l.remark).includes('งานเสร็จเลิกงานก่อน-จ่ายเต็มวัน')));
+    if (isFullPay) continue;
+    const branchId = String(l.branch_id || (emp && emp.branch_id) || 'B01').trim();
+    const key = `${dStr}__${branchId}`;
+    if (!buckets[key]) buckets[key] = { date: dStr, branchId, totalCheckedOut: 0, otCount: 0 };
+    buckets[key].totalCheckedOut++;
+    if ((Number(l.ot_hours) || 0) >= minOtHours) {
+      buckets[key].otCount++;
+    }
+  }
+  const teamOtDaysSet = new Set();
+  for (const k of Object.keys(buckets)) {
+    const b = buckets[k];
+    if (b.otCount >= minOtCount && b.otCount >= b.totalCheckedOut * minRatio) {
+      teamOtDaysSet.add(k);
+    }
+  }
+  return teamOtDaysSet;
+}
+
+export function findSkippedTeamOtDates(emp, empLogs, teamOtDaysSet, approvedLeavesForEmp = [], minOtHours = 0.5) {
+  if (!emp || !teamOtDaysSet || teamOtDaysSet.size === 0) return [];
+  const isOtEligible = !(emp.is_ot_eligible === 'false' || emp.is_ot_eligible === false || emp.is_ot_eligible === 0 || emp.is_ot_eligible === '0');
+  const isAttExempt = (emp.is_attendance_exempt === 'true' || emp.is_attendance_exempt === true || emp.is_attendance_exempt === 1 || emp.is_attendance_exempt === '1');
+  if (!isOtEligible || isAttExempt) return [];
+
+  const skipped = [];
+  for (const l of (empLogs || [])) {
+    if (!l || !l.date || !l.clock_out) continue;
+    const dStr = String(l.date).substring(0, 10);
+    const branchId = String(l.branch_id || emp.branch_id || 'B01').trim();
+    if (!teamOtDaysSet.has(`${dStr}__${branchId}`)) continue;
+    const isFullPay = (l.is_full_pay === 1 || l.is_full_pay === '1' || (l.remark && String(l.remark).includes('งานเสร็จเลิกงานก่อน-จ่ายเต็มวัน')));
+    if (isFullPay) continue;
+    const hasLeave = (approvedLeavesForEmp || []).some(lr => {
+      const sD = String(lr.start_date || '').substring(0, 10);
+      const eD = String(lr.end_date || '').substring(0, 10);
+      return dStr >= sD && dStr <= eD;
+    });
+    if (hasLeave) continue;
+    if ((Number(l.ot_hours) || 0) < minOtHours) {
+      skipped.push(dStr);
+    }
+  }
+  return skipped;
+}
+
 export function categorizeLeaveType(leaveType, medicalCertUrl) {
   const raw = String(leaveType || '').trim();
   const rawUpper = raw.toUpperCase();
@@ -961,6 +1017,9 @@ export const attendanceHandlers = {
       const diligenceLateMaxCount = getSetVal('DiligenceLateMaxCount', 1);
       const autoDiligenceRow = settingsList.find(r => r.key === 'AutoDiligenceEnabled');
       const autoDiligenceEnabled = autoDiligenceRow ? (autoDiligenceRow.value !== 'false') : true;
+      const skipTeamOtRow = settingsList.find(r => r.key === 'DisqualifyDiligenceIfSkipTeamOt');
+      const disqualifySkipTeamOtEnabled = skipTeamOtRow ? (skipTeamOtRow.value !== 'false' && skipTeamOtRow.value !== '0') : true;
+      const teamOtDaysSetSync = disqualifySkipTeamOtEnabled ? buildTeamOtDaysMap(timeLogsList, empMap, holidayDatesSet) : new Set();
       const missingBreakPenaltyMode = getSetValStr('MissingBreakPenaltyMode', 'ALERT_ONLY');
 
       let syncedCount = 0;
@@ -1285,6 +1344,15 @@ export const attendanceHandlers = {
               .map(l => `วันที่ ${String(l.date || '').substring(8)}`);
             if (otLeaveEarlyDates.length > 0) {
               empDisqualifyReasons.push(`ขอกลับก่อนวันมี OT (${otLeaveEarlyDates.join(', ')})`);
+            }
+
+            if (disqualifySkipTeamOtEnabled) {
+              const empLeavesForOtCheck = (approvedLeavesList || []).filter(lr => String(lr.emp_id || '').trim() === String(emp.emp_id || '').trim());
+              const skippedTeamOtDates = findSkippedTeamOtDates(emp, empLogs, teamOtDaysSetSync, empLeavesForOtCheck);
+              if (skippedTeamOtDates.length > 0) {
+                const daysStr = skippedTeamOtDates.map(d => d.substring(8)).join(', ');
+                empDisqualifyReasons.push(`ไม่อยู่ทำ OT ร่วมกับสาขา ${skippedTeamOtDates.length} วัน (วันที่ ${daysStr})`);
+              }
             }
           }
 
@@ -2331,7 +2399,7 @@ export const attendanceHandlers = {
       const allOts = otQuery.results || [];
 
       // Load Settings for Diligence Allowance & Late Clock-Out Detection
-      const setQuery = await db.prepare("SELECT key, value FROM settings WHERE key IN ('DiligenceAllowance', 'DiligenceLateGraceMins', 'DiligenceLateMaxCount', 'AutoDiligenceEnabled', 'CountOverbreakAsLate', 'MissingBreakPenaltyMode')").all().catch(() => ({ results: [] }));
+      const setQuery = await db.prepare("SELECT key, value FROM settings WHERE key IN ('DiligenceAllowance', 'DiligenceLateGraceMins', 'DiligenceLateMaxCount', 'AutoDiligenceEnabled', 'DisqualifyDiligenceIfSkipTeamOt', 'CountOverbreakAsLate', 'MissingBreakPenaltyMode')").all().catch(() => ({ results: [] }));
       const setMap = {};
       for (const r of (setQuery.results || [])) setMap[r.key] = r.value;
       const lateClockOutRow = await db.prepare("SELECT value FROM attendance_settings WHERE key = 'late_clockout_threshold_minutes'").first().catch(() => null);
@@ -2342,6 +2410,13 @@ export const attendanceHandlers = {
       const graceMins = !isNaN(Number(setMap['DiligenceLateGraceMins'])) ? Number(setMap['DiligenceLateGraceMins']) : 2;
       const maxLateCount = !isNaN(Number(setMap['DiligenceLateMaxCount'])) ? Number(setMap['DiligenceLateMaxCount']) : 1;
       const autoDiligenceEnabled = setMap['AutoDiligenceEnabled'] !== 'false';
+      const disqualifySkipTeamOtEnabled = setMap['DisqualifyDiligenceIfSkipTeamOt'] !== undefined
+        ? (setMap['DisqualifyDiligenceIfSkipTeamOt'] !== 'false' && setMap['DisqualifyDiligenceIfSkipTeamOt'] !== '0')
+        : true;
+      const summaryEmpMap = {};
+      for (const e of (employees || [])) summaryEmpMap[e.emp_id] = e;
+      const summaryHolidaySet = new Set((companyHolidays || []).map(h => h.date));
+      const teamOtDaysSetSummary = disqualifySkipTeamOtEnabled ? buildTeamOtDaysMap(allLogs, summaryEmpMap, summaryHolidaySet) : new Set();
       const countOverbreakAsLate = setMap['CountOverbreakAsLate'] !== undefined ? (setMap['CountOverbreakAsLate'] !== 'false' && setMap['CountOverbreakAsLate'] !== '0') : true;
       const missingBreakPenaltyMode = setMap['MissingBreakPenaltyMode'] || 'ALERT_ONLY';
 
@@ -2904,6 +2979,15 @@ export const attendanceHandlers = {
               disqualifyReasons.push(`ไม่สแกนออกพัก ${missingBreakOccurrences} ครั้ง (ผิดระเบียบการสแกนพัก)`);
             } else if (missingBreakPenaltyMode === 'DILIGENCE_DISQUALIFY_EXCEED' && missingBreakOccurrences > 1) {
               disqualifyReasons.push(`ไม่สแกนออกพัก ${missingBreakOccurrences} ครั้ง (เกินโควตา 1 ครั้ง)`);
+            }
+
+            if (disqualifySkipTeamOtEnabled) {
+              const empLogsArr = Object.values(logsByEmp[empKey] || logsByEmp[emp.emp_id] || {});
+              const skippedTeamOtDates = findSkippedTeamOtDates(emp, empLogsArr, teamOtDaysSetSummary, empLeaves);
+              if (skippedTeamOtDates.length > 0) {
+                const daysStr = skippedTeamOtDates.map(d => d.substring(8)).join(', ');
+                disqualifyReasons.push(`ไม่อยู่ทำ OT ร่วมกับสาขา ${skippedTeamOtDates.length} วัน (วันที่ ${daysStr})`);
+              }
             }
 
             const otEarlyDisqDates = Object.keys(empLogs).sort()
