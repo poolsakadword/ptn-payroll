@@ -1019,7 +1019,9 @@ export const attendanceHandlers = {
       const autoDiligenceEnabled = autoDiligenceRow ? (autoDiligenceRow.value !== 'false') : true;
       const skipTeamOtRow = settingsList.find(r => r.key === 'DisqualifyDiligenceIfSkipTeamOt');
       const disqualifySkipTeamOtEnabled = skipTeamOtRow ? (skipTeamOtRow.value !== 'false' && skipTeamOtRow.value !== '0') : true;
-      const teamOtDaysSetSync = disqualifySkipTeamOtEnabled ? buildTeamOtDaysMap(timeLogsList, empMap, holidayDatesSet) : new Set();
+      const syncEmpMap = {};
+      for (const e of (employees || [])) syncEmpMap[e.emp_id] = e;
+      const teamOtDaysSetSync = disqualifySkipTeamOtEnabled ? buildTeamOtDaysMap(timeLogsList, syncEmpMap, holidayDatesSet) : new Set();
       const missingBreakPenaltyMode = getSetValStr('MissingBreakPenaltyMode', 'ALERT_ONLY');
 
       let syncedCount = 0;
@@ -1347,7 +1349,7 @@ export const attendanceHandlers = {
             }
 
             if (disqualifySkipTeamOtEnabled) {
-              const empLeavesForOtCheck = (approvedLeavesList || []).filter(lr => String(lr.emp_id || '').trim() === String(emp.emp_id || '').trim());
+              const empLeavesForOtCheck = (detailedLeaves || []).filter(lr => String(lr.emp_id || '').trim() === String(emp.emp_id || '').trim());
               const skippedTeamOtDates = findSkippedTeamOtDates(emp, empLogs, teamOtDaysSetSync, empLeavesForOtCheck);
               if (skippedTeamOtDates.length > 0) {
                 const daysStr = skippedTeamOtDates.map(d => d.substring(8)).join(', ');
@@ -2414,6 +2416,7 @@ export const attendanceHandlers = {
         ? (setMap['DisqualifyDiligenceIfSkipTeamOt'] !== 'false' && setMap['DisqualifyDiligenceIfSkipTeamOt'] !== '0')
         : true;
       const summaryEmpMap = {};
+      for (const e of (allEmpMetaRows || [])) summaryEmpMap[e.emp_id] = e;
       for (const e of (employees || [])) summaryEmpMap[e.emp_id] = e;
       const summaryHolidaySet = new Set((companyHolidays || []).map(h => h.date));
       const teamOtDaysSetSummary = disqualifySkipTeamOtEnabled ? buildTeamOtDaysMap(allLogs, summaryEmpMap, summaryHolidaySet) : new Set();
