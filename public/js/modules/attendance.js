@@ -1435,6 +1435,8 @@ function loadTimeAttendanceDashboard(opts) {
         var setAdvEndTime = document.getElementById('attSetAdvanceEndTime');
         if (setAdvStartTime && r.settings.advance_start_time) setAdvStartTime.value = r.settings.advance_start_time;
         if (setAdvEndTime && r.settings.advance_end_time) setAdvEndTime.value = r.settings.advance_end_time;
+        var setAdvSpecialDates = document.getElementById('attSetAdvanceSpecialDates');
+        if (setAdvSpecialDates) setAdvSpecialDates.value = r.settings.advance_special_dates || '';
         if (setOtStart && (r.settings.ot_start_time || r.settings.shift_end || r.settings.work_end_time)) {
           setOtStart.value = r.settings.ot_start_time || r.settings.shift_end || r.settings.work_end_time;
         }
@@ -6577,6 +6579,7 @@ function saveAttendanceSettingsFromPayroll(e) {
   var advRate = document.getElementById('attSetAdvanceDailyRate') ? Number(document.getElementById('attSetAdvanceDailyRate').value) : 250;
   var advStartTime = document.getElementById('attSetAdvanceStartTime') ? document.getElementById('attSetAdvanceStartTime').value : '09:00';
   var advEndTime = document.getElementById('attSetAdvanceEndTime') ? document.getElementById('attSetAdvanceEndTime').value : '18:00';
+  var advSpecialDates = document.getElementById('attSetAdvanceSpecialDates') ? document.getElementById('attSetAdvanceSpecialDates').value.trim() : '';
   var otStart = document.getElementById('attSetOtStart') ? document.getElementById('attSetOtStart').value : '19:00';
   var otRounding = document.getElementById('attSetOtRounding') ? document.getElementById('attSetOtRounding').value : 'HALF_HOUR';
   var qrMode = document.getElementById('attSetQrMode') ? document.getElementById('attSetQrMode').value : 'HYBRID';
@@ -6637,6 +6640,7 @@ function saveAttendanceSettingsFromPayroll(e) {
     leave_type_annual: leaveAnnual,
     leave_type_without_pay: leaveWithoutPay,
     advance_day_of_week: advDay,
+    advance_special_dates: advSpecialDates,
     advance_daily_rate: advRate,
     advance_start_time: advStartTime,
     advance_end_time: advEndTime,
