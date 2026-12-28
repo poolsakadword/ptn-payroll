@@ -318,6 +318,9 @@
               <button type="button" class="btn btn-primary" onclick="openMonthlyPayrollSummaryModal()" style="background:#1e40af;border-color:#1e40af;font-weight:700" title="ดูและพิมพ์ใบสรุปยอดจ่ายเงินเดือนประจำงวดพร้อมช่องลงนาม 3 ฝ่าย">
                 <i class="fa-solid fa-file-signature"></i> ใบสรุปงวดเซ็นอนุมัติ (A4)
               </button>
+              <button type="button" class="btn btn-primary" onclick="printAllPayslips()" style="background:#0f766e;border-color:#0f766e;font-weight:700" title="พิมพ์สลิปเงินเดือนพนักงานทั้งหมดพร้อมกัน (2 สลิปต่อ 1 หน้า A4 มีเส้นปรุตัด)">
+                <i class="fa-solid fa-print"></i> พิมพ์สลิปทั้งหมด (2/A4)
+              </button>
               <!-- TTB Bank Export Buttons -->
               <button type="button" class="btn btn-slate" style="background:#0284c7;color:#ffffff;border-color:#0284c7;font-weight:700" onclick="exportTtbPayrollCsv()" title="ดาวน์โหลดไฟล์ CSV สำหรับอัปโหลดเข้า ttb business one">
                 <i class="fa-solid fa-building-columns"></i> Export โอนเงิน TTB (CSV)
@@ -7915,7 +7918,7 @@
   <script src="js/modules/core.js?v=11.27"></script>
   <script src="js/modules/auth.js?v=11.27"></script>
   <script src="js/modules/branches-holidays.js?v=11.27"></script>
-  <script src="js/modules/payroll.js?v=11.27"></script>
+  <script src="js/modules/payroll.js?v=11.28"></script>
   <script src="js/modules/employees.js?v=11.27"></script>
   <script src="js/modules/attendance.js?v=11.29"></script>
   <script src="js/modules/documents.js?v=11.27"></script>

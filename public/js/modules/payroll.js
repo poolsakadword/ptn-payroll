@@ -2606,6 +2606,216 @@ function printPayslip() {
   }, 50);
 }
 
+function buildCompactPayslipCardHtml(row, compInfo, todayThaiSlash, timestampStr) {
+  var fmtNum = function(n) {
+    var v = Number(n);
+    if (isNaN(v)) v = 0;
+    return v.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+  var isEarned = (State.payrollCalcMode === 'EARNED' && (row.isMidPeriod || State.isMidPeriod));
+  var empRowMatch = (State.employees || []).find(function(e) { return e.empId === row.empId; });
+  var nick = row.nickname || (empRowMatch && empRowMatch.nickname) || '';
+  var deptText = row.department || (empRowMatch && empRowMatch.department) || '-';
+  var posText = row.position || (empRowMatch && empRowMatch.position) || '-';
+  var bankNameText = row.bankName || (empRowMatch && empRowMatch.bankName) || '-';
+  var bankAccText = row.bankAccount || (empRowMatch && empRowMatch.bankAccount) || '-';
+
+  var displayBase = (isEarned && row.earnedBaseSalary !== undefined) ? Number(row.earnedBaseSalary) : (Number(row.baseSalary) || 0);
+  var otPayVal = Number(row.otPay) || 0;
+  var otHoursVal = Number(row.otHours) || 0;
+  var allowanceVal = Number(row.allowance) || 0;
+  var bonusVal = Number(row.bonus) || 0;
+  var leaveDedTotal = Number(row.leaveDeduction) || 0;
+  var displaySso = (isEarned && row.earnedSso !== undefined) ? Number(row.earnedSso) : (Number(row.sso) || 0);
+  var displayPf = (isEarned && row.earnedPf !== undefined) ? Number(row.earnedPf) : (Number(row.pf) || 0);
+  var displayTax = (isEarned && row.earnedTax !== undefined) ? Number(row.earnedTax) : (Number(row.tax) || 0);
+  var advDedVal = Number(row.advanceDeduct) || 0;
+  var otherDedVal = Number(row.otherDeduct) || 0;
+  var displayNet = (isEarned && row.earnedNetPay !== undefined) ? Number(row.earnedNetPay) : (Number(row.netPay) || 0);
+
+  var inputRec = (State.inputRecords || []).find(function(x) { return x.empId === row.empId && (!x.period || !row.period || x.period === row.period); });
+  var lateDedVal = (row.lateDeduct !== undefined && row.lateDeduct !== null)
+    ? (Number(row.lateDeduct) || 0)
+    : (inputRec ? (Number(inputRec.lateDeduct) || 0) : 0);
+  if (lateDedVal > leaveDedTotal) lateDedVal = leaveDedTotal;
+  var nonLateDedVal = Math.max(0, Math.round((leaveDedTotal - lateDedVal) * 100) / 100);
+  var sickDedVal = (row.sickLeaveDeduct !== undefined && row.sickLeaveDeduct !== null) ? (Number(row.sickLeaveDeduct) || 0) : 0;
+  var absentLeaveDedVal = (row.absentLeaveDeduct !== undefined && row.absentLeaveDeduct !== null)
+    ? (Number(row.absentLeaveDeduct) || 0)
+    : Math.max(0, Math.round((nonLateDedVal - sickDedVal) * 100) / 100);
+
+  var grossVal = Math.round((displayBase + otPayVal + allowanceVal + bonusVal) * 100) / 100;
+  var totalDedVal = Math.round((lateDedVal + absentLeaveDedVal + sickDedVal + displaySso + displayPf + displayTax + advDedVal + otherDedVal) * 100) / 100;
+
+  var earnRows = [
+    ['เงินเดือน / ค่าจ้างประจำ', fmtNum(displayBase)],
+    ['ค่าล่วงเวลา (OT ' + otHoursVal + ' ชม.)', fmtNum(otPayVal)],
+    ['เบี้ยขยัน', fmtNum(allowanceVal)],
+    ['โบนัส / รายได้อื่น', fmtNum(bonusVal)]
+  ];
+  var dedRows = [
+    ['หักมาสาย / ออกก่อน', fmtNum(lateDedVal)],
+    ['หักขาดงาน / ลากิจ', fmtNum(absentLeaveDedVal)],
+    ['หักลาป่วย (ไม่มีใบ/เกินโควตา)', fmtNum(sickDedVal)],
+    ['ประกันสังคม (SSO)', fmtNum(displaySso)],
+    ['กองทุนสำรองเลี้ยงชีพ (PF)', fmtNum(displayPf)],
+    ['ภาษีหัก ณ ที่จ่าย', fmtNum(displayTax)],
+    ['หักเบิกเงินล่วงหน้า', fmtNum(advDedVal)],
+    ['หักค่าเสียหาย / อื่น ๆ', fmtNum(otherDedVal)]
+  ];
+
+  var maxLen = Math.max(earnRows.length, dedRows.length);
+  var bodyRowsHtml = '';
+  for (var i = 0; i < maxLen; i++) {
+    var e = earnRows[i] || ['', ''];
+    var d = dedRows[i] || ['', ''];
+    bodyRowsHtml +=
+      '<tr>' +
+        '<td style="padding:2.5px 6px;border-right:1px solid #e2e8f0">' + esc(e[0]) + '</td>' +
+        '<td style="padding:2.5px 6px;text-align:right;border-right:1px solid #94a3b8;font-variant-numeric:tabular-nums">' + e[1] + '</td>' +
+        '<td style="padding:2.5px 6px;border-right:1px solid #e2e8f0">' + esc(d[0]) + '</td>' +
+        '<td style="padding:2.5px 6px;text-align:right;font-variant-numeric:tabular-nums">' + d[1] + '</td>' +
+      '</tr>';
+  }
+
+  return (
+    '<div class="ps-slip">' +
+      '<div class="ps-head">' +
+        '<div>' +
+          '<div class="ps-comp">' + esc(compInfo.name) + '</div>' +
+          (compInfo.addr ? '<div class="ps-sub">' + esc(compInfo.addr) + '</div>' : '') +
+          '<div class="ps-sub">' + esc(compInfo.taxPhone) + '</div>' +
+        '</div>' +
+        '<div style="text-align:right">' +
+          '<div class="ps-badge">ใบแจ้งยอดเงินเดือน (PAYSLIP)</div>' +
+          '<div class="ps-period">งวด: <b>' + esc(row.period || State.period) + '</b></div>' +
+          '<div class="ps-sub">วันที่จ่าย: ' + esc(todayThaiSlash) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ps-meta">' +
+        '<div><b>รหัส:</b> ' + esc(row.empId || '-') + '</div>' +
+        '<div style="grid-column:span 2"><b>ชื่อ-สกุล:</b> ' + esc((row.name || '-') + (nick ? ' (' + nick + ')' : '')) + '</div>' +
+        '<div><b>แผนก:</b> ' + esc(deptText) + '</div>' +
+        '<div><b>ตำแหน่ง:</b> ' + esc(posText) + '</div>' +
+        '<div><b>ธนาคาร:</b> ' + esc(bankNameText) + ' ' + esc(bankAccText) + '</div>' +
+      '</div>' +
+      '<table class="ps-table">' +
+        '<thead><tr>' +
+          '<th style="width:31%;text-align:left">รายการรายรับ (Earnings)</th>' +
+          '<th style="width:19%;text-align:right;border-right:1px solid #94a3b8">บาท</th>' +
+          '<th style="width:31%;text-align:left">รายการหัก (Deductions)</th>' +
+          '<th style="width:19%;text-align:right">บาท</th>' +
+        '</tr></thead>' +
+        '<tbody>' + bodyRowsHtml + '</tbody>' +
+        '<tfoot><tr>' +
+          '<td style="padding:4px 6px;font-weight:700">รวมรายรับ</td>' +
+          '<td style="padding:4px 6px;text-align:right;font-weight:700;border-right:1px solid #94a3b8">' + fmtNum(grossVal) + '</td>' +
+          '<td style="padding:4px 6px;font-weight:700">รวมรายการหัก</td>' +
+          '<td style="padding:4px 6px;text-align:right;font-weight:700">' + fmtNum(totalDedVal) + '</td>' +
+        '</tr></tfoot>' +
+      '</table>' +
+      '<div class="ps-net">' +
+        '<div class="ps-sign">ลงชื่อพนักงานผู้รับเงิน: ______________________ &nbsp; วันที่: ____/____/______</div>' +
+        '<div class="ps-net-box">เงินได้สุทธิ (NET PAY): <b>฿ ' + fmtNum(displayNet) + '</b></div>' +
+      '</div>' +
+      '<div class="ps-foot">เอกสารนี้จัดทำโดยระบบ PTN Payroll • พิมพ์เมื่อ ' + esc(timestampStr) + '</div>' +
+    '</div>'
+  );
+}
+
+function printAllPayslips() {
+  if (!hasPermission('view_salary') || !hasPermission('view_payslip')) {
+    showToast('คุณไม่มีสิทธิ์เข้าถึงใบแจ้งยอดเงินเดือน (Payslip)', 'warning');
+    return;
+  }
+  var sourceList = (State.payrollList || []).slice();
+  // Respect current search box filter if admin typed one
+  var searchEl = document.getElementById('payrollSearchInput');
+  var q = searchEl ? String(searchEl.value || '').trim().toLowerCase() : '';
+  if (q) {
+    sourceList = sourceList.filter(function(r) {
+      var hay = [r.empId, r.name, r.nickname, r.department, r.position].join(' ').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+  if (sourceList.length === 0) {
+    showToast('ไม่มีข้อมูลสลิปเงินเดือนสำหรับพิมพ์ในงวดนี้', 'warning');
+    return;
+  }
+
+  var compTax = State.company.taxId || '';
+  var compPhone = State.company.phone || '';
+  var compInfo = {
+    name: State.company.companyName || 'บริษัท พีทีเอ็น ฟาร์มาเซ็นเตอร์ จำกัด',
+    addr: State.company.address || '',
+    taxPhone: (compTax ? 'เลขประจำตัวผู้เสียภาษี: ' + compTax : '') + (compPhone ? (compTax ? ' | ' : '') + 'โทร: ' + compPhone : '')
+  };
+
+  var now = new Date();
+  var dd = String(now.getDate()).padStart(2, '0');
+  var mm = String(now.getMonth() + 1).padStart(2, '0');
+  var yyyyBE = now.getFullYear() + 543;
+  var hh = String(now.getHours()).padStart(2, '0');
+  var mi = String(now.getMinutes()).padStart(2, '0');
+  var ss = String(now.getSeconds()).padStart(2, '0');
+  var todayThaiSlash = dd + '/' + mm + '/' + yyyyBE;
+  var timestampStr = todayThaiSlash + ' ' + hh + ':' + mi + ':' + ss;
+
+  var pagesHtml = '';
+  for (var i = 0; i < sourceList.length; i += 2) {
+    var topCard = buildCompactPayslipCardHtml(sourceList[i], compInfo, todayThaiSlash, timestampStr);
+    var bottomCard = (i + 1 < sourceList.length)
+      ? ('<div class="cut-line"><span>✂ ตัดตามแนวเส้นปรุ</span></div>' + buildCompactPayslipCardHtml(sourceList[i + 1], compInfo, todayThaiSlash, timestampStr))
+      : '';
+    pagesHtml += '<div class="a4-page">' + topCard + bottomCard + '</div>';
+  }
+
+  var win = window.open('', '_blank', 'width=900,height=780');
+  if (!win) {
+    showToast('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัพ กรุณาอนุญาตป๊อปอัพแล้วลองใหม่', 'warning');
+    return;
+  }
+
+  var html = '<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">' +
+    '<title>สลิปเงินเดือนทั้งหมด — ' + esc(State.period || '') + ' (' + sourceList.length + ' คน)</title>' +
+    '<style>' +
+      '@page { size: A4 portrait; margin: 7mm; }' +
+      '* { box-sizing: border-box; font-family: "Sarabun", "Noto Sans Thai", -apple-system, sans-serif; }' +
+      'body { margin: 0; background: #e2e8f0; color: #0f172a; }' +
+      '.print-bar { position: sticky; top: 0; background: #0f172a; color: #fff; padding: 10px 18px; display: flex; justify-content: space-between; align-items: center; z-index: 10; }' +
+      '.print-bar button { background: #16a34a; color: #fff; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 13px; }' +
+      '.a4-page { width: 196mm; min-height: 280mm; margin: 12px auto; background: #fff; padding: 4mm; box-shadow: 0 4px 20px rgba(15,23,42,0.16); display: flex; flex-direction: column; justify-content: flex-start; page-break-after: always; break-after: page; }' +
+      '.a4-page:last-child { page-break-after: auto; break-after: auto; }' +
+      '.ps-slip { border: 1.5px solid #334155; border-radius: 6px; padding: 8px 10px; background: #fff; }' +
+      '.ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; border-bottom: 1.5px solid #1e3a8a; padding-bottom: 6px; margin-bottom: 6px; }' +
+      '.ps-comp { font-size: 13.5px; font-weight: 800; color: #1e3a8a; }' +
+      '.ps-sub { font-size: 9.5px; color: #475569; margin-top: 1px; }' +
+      '.ps-badge { display: inline-block; background: #1e3a8a; color: #fff; font-size: 9.5px; font-weight: 700; padding: 2px 8px; border-radius: 4px; }' +
+      '.ps-period { font-size: 11px; color: #0f172a; margin-top: 2px; }' +
+      '.ps-meta { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px 10px; font-size: 10.5px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 5px 8px; margin-bottom: 6px; }' +
+      '.ps-table { width: 100%; border-collapse: collapse; font-size: 10.5px; border: 1px solid #94a3b8; }' +
+      '.ps-table th { background: #eff6ff; color: #1e3a8a; padding: 4px 6px; border-bottom: 1px solid #94a3b8; font-weight: 700; }' +
+      '.ps-table tfoot td { background: #f1f5f9; border-top: 1px solid #94a3b8; }' +
+      '.ps-net { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 6px; }' +
+      '.ps-sign { font-size: 9.5px; color: #334155; }' +
+      '.ps-net-box { background: #ecfdf5; border: 1.5px solid #059669; color: #065f46; padding: 5px 12px; border-radius: 5px; font-size: 12.5px; white-space: nowrap; }' +
+      '.ps-foot { text-align: right; font-size: 8.5px; color: #94a3b8; margin-top: 4px; }' +
+      '.cut-line { border-top: 1.5px dashed #94a3b8; margin: 14px 0; text-align: center; height: 0; }' +
+      '.cut-line span { position: relative; top: -9px; background: #fff; padding: 0 8px; font-size: 9px; color: #64748b; }' +
+      '@media print { body { background: #fff; } .print-bar { display: none; } .a4-page { margin: 0; padding: 0; box-shadow: none; width: auto; min-height: auto; } }' +
+    '</style></head><body>' +
+    '<div class="print-bar">' +
+      '<div><b>พิมพ์สลิปเงินเดือนทั้งหมด</b> — งวด ' + esc(State.period || '') + ' (' + sourceList.length + ' คน / ' + Math.ceil(sourceList.length / 2) + ' หน้า A4)</div>' +
+      '<button onclick="window.print()">🖨️ สั่งพิมพ์ / Save as PDF</button>' +
+    '</div>' +
+    pagesHtml +
+    '</body></html>';
+
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
+
 // (Legacy printHistoryReport removed - using upgraded version in History Controller)
 
 // PERIOD CLOSE / REOPEN
