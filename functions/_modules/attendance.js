@@ -179,34 +179,44 @@ export function buildTeamOtDaysMap(logs, empMap, holidayDatesSet = new Set(), mi
     if (isFullPay) continue;
     const branchId = String(l.branch_id || (emp && emp.branch_id) || 'B01').trim();
     const key = `${dStr}__${branchId}`;
-    if (!buckets[key]) buckets[key] = { date: dStr, branchId, totalCheckedOut: 0, otCount: 0 };
+    if (!buckets[key]) buckets[key] = { date: dStr, branchId, totalCheckedOut: 0, otCount: 0, otOutMins: [] };
     buckets[key].totalCheckedOut++;
     if ((Number(l.ot_hours) || 0) >= minOtHours) {
       buckets[key].otCount++;
+      const outMin = timeStringToMinutes(l.clock_out);
+      if (outMin !== null) buckets[key].otOutMins.push(outMin);
     }
   }
-  const teamOtDaysSet = new Set();
+  const teamOtDaysMap = new Map();
   for (const k of Object.keys(buckets)) {
     const b = buckets[k];
     if (b.otCount >= minOtCount && b.otCount >= b.totalCheckedOut * minRatio) {
-      teamOtDaysSet.add(k);
+      const sorted = b.otOutMins.slice().sort((a, c) => a - c);
+      let medianOutMin = null;
+      if (sorted.length > 0) {
+        const mid = Math.floor(sorted.length / 2);
+        medianOutMin = sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+      }
+      teamOtDaysMap.set(k, medianOutMin);
     }
   }
-  return teamOtDaysSet;
+  return teamOtDaysMap;
 }
 
-export function findSkippedTeamOtDates(emp, empLogs, teamOtDaysSet, approvedLeavesForEmp = [], minOtHours = 0.5) {
-  if (!emp || !teamOtDaysSet || teamOtDaysSet.size === 0) return [];
+export function findSkippedTeamOtDates(emp, empLogs, teamOtDaysMap, approvedLeavesForEmp = [], minOtHours = 0.5, graceMinutes = 15) {
+  if (!emp || !teamOtDaysMap || teamOtDaysMap.size === 0) return [];
   const isOtEligible = !(emp.is_ot_eligible === 'false' || emp.is_ot_eligible === false || emp.is_ot_eligible === 0 || emp.is_ot_eligible === '0');
   const isAttExempt = (emp.is_attendance_exempt === 'true' || emp.is_attendance_exempt === true || emp.is_attendance_exempt === 1 || emp.is_attendance_exempt === '1');
   if (!isOtEligible || isAttExempt) return [];
 
   const skipped = [];
+  const isMap = (teamOtDaysMap instanceof Map);
   for (const l of (empLogs || [])) {
     if (!l || !l.date || !l.clock_out) continue;
     const dStr = String(l.date).substring(0, 10);
     const branchId = String(l.branch_id || emp.branch_id || 'B01').trim();
-    if (!teamOtDaysSet.has(`${dStr}__${branchId}`)) continue;
+    const key = `${dStr}__${branchId}`;
+    if (!teamOtDaysMap.has(key)) continue;
     const isFullPay = (l.is_full_pay === 1 || l.is_full_pay === '1' || (l.remark && String(l.remark).includes('งานเสร็จเลิกงานก่อน-จ่ายเต็มวัน')));
     if (isFullPay) continue;
     const hasLeave = (approvedLeavesForEmp || []).some(lr => {
@@ -215,9 +225,18 @@ export function findSkippedTeamOtDates(emp, empLogs, teamOtDaysSet, approvedLeav
       return dStr >= sD && dStr <= eD;
     });
     if (hasLeave) continue;
-    if ((Number(l.ot_hours) || 0) < minOtHours) {
-      skipped.push(dStr);
+    if ((Number(l.ot_hours) || 0) >= minOtHours) continue;
+
+    // Compare actual clock_out against team's median OT clock_out with grace window
+    // so coworkers leaving in the same line (e.g. 19:14:55 vs 19:15:17) are NEVER penalized
+    if (isMap) {
+      const medianOutMin = teamOtDaysMap.get(key);
+      const empOutMin = timeStringToMinutes(l.clock_out);
+      if (medianOutMin !== null && empOutMin !== null && empOutMin >= (medianOutMin - graceMinutes)) {
+        continue;
+      }
     }
+    skipped.push(dStr);
   }
   return skipped;
 }

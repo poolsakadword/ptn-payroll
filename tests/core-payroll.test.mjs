@@ -181,4 +181,14 @@ test('attendance: Team OT skip disqualification applies only when branch majorit
 
   // E1 did OT -> not disqualified
   assert.deepEqual(findSkippedTeamOtDates(empMap.E1, logs.filter(l => l.emp_id === 'E1'), teamOtDays, []), []);
+
+  // EMP034 / EMP037 real-world case: team clocked out at 19:15:17 & 19:15:06 (ot=0.5)
+  // while EMP034 clocked out at 19:14:55 (ot=0.0, just 22 seconds earlier!) -> MUST NOT be disqualified
+  const boundaryLogs = [
+    { emp_id: 'E1', branch_id: 'B01', date: '2026-12-03', clock_out: '19:15:17', ot_hours: 0.5 },
+    { emp_id: 'E2', branch_id: 'B01', date: '2026-12-03', clock_out: '19:15:06', ot_hours: 0.5 },
+    { emp_id: 'E3', branch_id: 'B01', date: '2026-12-03', clock_out: '19:14:55', ot_hours: 0.0 },
+  ];
+  const boundaryMap = buildTeamOtDaysMap(boundaryLogs, empMap, new Set());
+  assert.deepEqual(findSkippedTeamOtDates(empMap.E3, [boundaryLogs[2]], boundaryMap, []), []);
 });
