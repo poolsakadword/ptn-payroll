@@ -1261,10 +1261,29 @@ export const attendanceHandlers = {
         let allowance = 0;
         let empDisqualifyReasons = [];
 
+        const customEmpAllowance = (emp.diligence_allowance !== null && emp.diligence_allowance !== undefined && !isNaN(Number(emp.diligence_allowance)) && Number(emp.diligence_allowance) > 0)
+          ? Number(emp.diligence_allowance)
+          : 0;
+
         if (autoDiligenceEnabled) {
-          if (!employeeHasLogs[emp.emp_id]) {
-            empDisqualifyReasons.push('ไม่มีประวัติการลงเวลาในงวดนี้');
+          if (isAttendanceExempt && customEmpAllowance > 0 && !employeeHasLogs[emp.emp_id]) {
+            allowance = customEmpAllowance;
+            diligenceQualifiedList.push({
+              empId: emp.emp_id,
+              name: emp.full_name || emp.emp_id,
+              allowance: customEmpAllowance
+            });
+            if (targetEmpId === emp.emp_id) {
+              targetEmpDiligenceResult = {
+                status: 'QUALIFIED',
+                allowance: customEmpAllowance,
+                reason: 'ยกเว้นการลงเวลา (ได้รับเบี้ยขยันรายบุคคลตามที่ตั้งค่า)'
+              };
+            }
           } else {
+            if (!employeeHasLogs[emp.emp_id]) {
+              empDisqualifyReasons.push('ไม่มีประวัติการลงเวลาในงวดนี้');
+            } else {
             if (absentDays > 0) {
               empDisqualifyReasons.push(`ขาดงาน ${absentDays} วัน`);
             }
@@ -1377,29 +1396,28 @@ export const attendanceHandlers = {
             }
           }
 
-          const targetAllowance = (emp.diligence_allowance !== null && emp.diligence_allowance !== undefined && !isNaN(Number(emp.diligence_allowance)) && Number(emp.diligence_allowance) > 0)
-            ? Number(emp.diligence_allowance)
-            : diligenceAllowance;
+            const targetAllowance = customEmpAllowance > 0 ? customEmpAllowance : diligenceAllowance;
 
-          if (empDisqualifyReasons.length === 0) {
-            allowance = targetAllowance;
-            diligenceQualifiedList.push({
-              empId: emp.emp_id,
-              name: emp.full_name || emp.emp_id,
-              allowance: targetAllowance
-            });
-            if (targetEmpId === emp.emp_id) {
-              targetEmpDiligenceResult = { status: 'QUALIFIED', allowance: targetAllowance, reason: 'มาทำงานครบ ตรงต่อเวลา' };
-            }
-          } else {
-            allowance = 0;
-            diligenceDisqualifiedList.push({
-              empId: emp.emp_id,
-              name: emp.full_name || emp.emp_id,
-              reasons: empDisqualifyReasons
-            });
-            if (targetEmpId === emp.emp_id) {
-              targetEmpDiligenceResult = { status: 'DISQUALIFIED', allowance: 0, reason: empDisqualifyReasons.join('; ') };
+            if (empDisqualifyReasons.length === 0) {
+              allowance = targetAllowance;
+              diligenceQualifiedList.push({
+                empId: emp.emp_id,
+                name: emp.full_name || emp.emp_id,
+                allowance: targetAllowance
+              });
+              if (targetEmpId === emp.emp_id) {
+                targetEmpDiligenceResult = { status: 'QUALIFIED', allowance: targetAllowance, reason: 'มาทำงานครบ ตรงต่อเวลา' };
+              }
+            } else {
+              allowance = 0;
+              diligenceDisqualifiedList.push({
+                empId: emp.emp_id,
+                name: emp.full_name || emp.emp_id,
+                reasons: empDisqualifyReasons
+              });
+              if (targetEmpId === emp.emp_id) {
+                targetEmpDiligenceResult = { status: 'DISQUALIFIED', allowance: 0, reason: empDisqualifyReasons.join('; ') };
+              }
             }
           }
         } else {
